@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check as checkForUpdate, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AgentDone,
   AgentEvent,
@@ -236,6 +237,9 @@ function contextBridgeShim(): void {
     },
     studio: {
       openCspAction: (url) => call<"1" | "2">("studio_open_csp_action", { url }),
+    },
+    shell: {
+      openExternal: (url) => openUrl(url),
     },
     files: {
       saveText: (suggestedName, content) =>

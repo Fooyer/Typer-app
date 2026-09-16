@@ -87,11 +87,40 @@ pub struct AtelierSearchFileResult {
 pub struct StudioMenuItem {
     pub id: String,
     pub name: String,
+    #[serde(deserialize_with = "deserialize_flexible_i64")]
     pub enabled: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flexible_i64_opt")]
     pub save: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flexible_i64_opt")]
     pub separator: Option<i64>,
+}
+
+/// Atelier query results are loosely typed — a flag like `enabled`/`separator` can come back as a
+/// real number, a numeric string ("0"/"1"), or a bool, depending on server version. Accept all of them.
+fn flexible_i64(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.parse::<i64>().ok(),
+        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
+        _ => None,
+    }
+}
+
+fn deserialize_flexible_i64<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    flexible_i64(&value)
+        .ok_or_else(|| serde::de::Error::custom(format!("expected integer, got {value}")))
+}
+
+fn deserialize_flexible_i64_opt<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| flexible_i64(&v)))
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

@@ -793,8 +793,10 @@ function App() {
         return;
       }
       case 3: {
-        if (/^(https?|ftp):\/\//i.test(result.target)) window.open(result.target, "_blank");
-        else
+        if (/^(https?|ftp):\/\//i.test(result.target)) {
+          if (hasElectronAPI) await window.electronAPI.shell.openExternal(result.target);
+          else window.open(result.target, "_blank");
+        } else
           appendLog(
             `Ação do servidor pediu para executar "${result.target}", não suportado neste cliente.`,
             "error",
@@ -1301,6 +1303,10 @@ function App() {
         );
         if (!enabled) {
           if (!cancelled) setStudioMenus([]);
+          appendLog(
+            `Menus customizados do servidor não carregados: a extensão Studio não está habilitada no namespace "${namespace}".`,
+            "info",
+          );
           return;
         }
         const menus = await window.electronAPI.atelier.getStudioMenus(
@@ -1310,8 +1316,12 @@ function App() {
           docName,
         );
         if (!cancelled) setStudioMenus(menus);
-      } catch {
+      } catch (error) {
         if (!cancelled) setStudioMenus([]);
+        appendLog(
+          `Falha ao carregar menus customizados do servidor: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
       }
     }
 

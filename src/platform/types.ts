@@ -245,6 +245,9 @@ export interface ElectronAPI {
   studio: {
     openCspAction: (url: string) => Promise<"1" | "2">;
   };
+  shell: {
+    openExternal: (url: string) => Promise<void>;
+  };
   files: {
     saveText: (suggestedName: string, content: string) => Promise<string | null>;
   };
