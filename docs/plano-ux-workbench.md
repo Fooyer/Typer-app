@@ -51,7 +51,7 @@ cada fase.
   estado do output, painel aberto, abas abertas (código: conexão/ns/doc; spec: caminho; SQL: texto),
   aba ativa. Restaurar ao abrir (documentos são buscados de novo; abas cujo servidor falhar entram
   com aviso no output, não quebram a restauração). Conteúdo não salvo **não** é restaurado.
-- [ ] **T1.3 Explorador: barra e estado.** Barra compacta: filtro com ícone de funil que abre menu
+- [x] **T1.3 Explorador: barra e estado.** Barra compacta: filtro com ícone de funil que abre menu
   com "Mostrar arquivos do sistema" (texto longo vira tooltip). Botões Recolher tudo e Atualizar.
   Pastas expandidas persistidas por conexão+namespace (`utils/treeState.ts`, testado). Ao filtrar,
   expandir pastas com resultados e destacar o trecho. Trocar `window.confirm` do mover pelo modal

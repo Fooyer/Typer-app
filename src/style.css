@@ -3494,8 +3494,79 @@ button.update-pill-ready:hover {
 
 .documents-list > .namespace-select,
 .documents-list > input,
-.documents-list > .show-system-toggle {
+.documents-list > .explorer-toolbar {
   flex: 0 0 auto;
+}
+
+.explorer-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.explorer-toolbar > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  color: var(--text-input);
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin-right: 2px;
+}
+
+.explorer-toolbar > input::placeholder {
+  color: var(--text-placeholder);
+}
+
+.explorer-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-sidebar);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 4px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.explorer-toolbar button:hover,
+.explorer-toolbar button.active {
+  opacity: 1;
+  background: var(--bg-hover);
+}
+
+.explorer-toolbar-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 50;
+  margin-top: 2px;
+  padding: 6px 8px;
+  white-space: nowrap;
+  background: var(--bg-menu);
+  border: 1px solid var(--border-menu);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  color: var(--text-menu);
+}
+
+.explorer-toolbar-menu .show-system-toggle {
+  margin-bottom: 0;
+  align-items: center;
+  color: inherit;
+  opacity: 1;
+}
+
+.file-tree-row mark {
+  color: inherit;
+  background: var(--bg-menu-selection);
+  border-radius: 2px;
 }
 
 /* Virtualized: only the rows scrolled into view (plus a small overscan) are ever mounted, so this

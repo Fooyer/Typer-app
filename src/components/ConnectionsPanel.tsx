@@ -19,6 +19,8 @@ import { parseServerUrl } from "../utils/serverUrl";
 import { classSourceToExportXml, combineExportXml } from "../utils/classXmlExport";
 import { mapWithConcurrency } from "../utils/concurrency";
 import { setKnownClasses } from "../monaco/classIndex";
+import { treeStateKey } from "../utils/treeState";
+import ExplorerToolbar from "./ExplorerToolbar";
 import FileExplorer, { type FileExplorerHandle } from "./FileExplorer";
 import ExportClassesModal from "./ExportClassesModal";
 import SidebarSection from "./SidebarSection";
@@ -526,6 +528,19 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       }
     }
 
+    function requestMove(source: TreeNode, target: TreeFolder | null) {
+      const destination = target ? `"${target.name}"` : "raiz do namespace";
+      const label = source.type === "folder" ? `pasta "${source.name}"` : `"${source.name}"`;
+      setConfirmRequest({
+        message: `Mover ${label} para ${destination}?`,
+        confirmLabel: "Mover",
+        onConfirm: () => {
+          setConfirmRequest(null);
+          void handleMove(source, target);
+        },
+      });
+    }
+
     async function handleMove(source: TreeNode, target: TreeFolder | null) {
       if (!activeId || !activeNamespace) return;
       if (source.type === "folder") {
@@ -667,26 +682,23 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   ))}
                 </select>
               </label>
-              <input
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filtro por nome (ex: *.cls)"
+              <ExplorerToolbar
+                filter={filter}
+                onFilterChange={setFilter}
+                showSystemFiles={showSystemFiles}
+                onShowSystemFilesChange={setShowSystemFiles}
+                onCollapseAll={() => fileExplorerRef.current?.collapseAll()}
+                onRefresh={() => void loadDocuments(activeId, activeNamespace)}
               />
-              <label className="show-system-toggle">
-                <input
-                  type="checkbox"
-                  checked={showSystemFiles}
-                  onChange={(event) => setShowSystemFiles(event.target.checked)}
-                />
-                Mostrar arquivos do sistema (Ens*, CSPX, %*, /csp/, .mac, .inc, .dfi, .x12, sem extensão)
-              </label>
               <FileExplorer
                 ref={fileExplorerRef}
                 nodes={documentTree}
                 onOpenFile={openDocument}
                 onNodeContextMenu={handleNodeContextMenu}
                 onRename={handleRename}
-                onMove={handleMove}
+                onMove={requestMove}
+                treeKey={treeStateKey(activeId, activeNamespace)}
+                filter={filter}
               />
             </div>
           )}
