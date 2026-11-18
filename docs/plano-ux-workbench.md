@@ -1,0 +1,133 @@
+# Plano de implementação: UX do workbench, workspaces e ambientes
+
+Branch: `feat/ux-workbench`. Cada tarefa abaixo vira **um commit** (Conventional Commits, em inglês).
+Status: `[ ]` pendente · `[x]` concluída.
+
+## Decisões de arquitetura
+
+1. **Só front-end nas fases 0–3.** Não há linker MSVC nesta máquina e o CI (`release.yml`) só roda
+   em tags, então mudanças em Rust não podem ser verificadas localmente. Tudo que for metadado novo
+   (workspaces, ambiente da conexão, sessão, layout) fica em `localStorage`, no mesmo padrão dos
+   módulos `src/utils/*Preference.ts`. A única tarefa com Rust é a T4.4, que fica por último.
+2. **Lógica pura em `src/utils/` com testes Vitest.** Componentes chamam essas funções; os testes
+   cobrem as funções (parse de URL, modelo de workspace, sessão, estado da árvore, parser do
+   Inspector). Não há testes de componente nesta rodada.
+3. **Registro único de comandos** (`src/commands/`): menus, paleta de comandos, atalhos e Command
+   Center leem a mesma lista. Nenhum atalho novo fica espalhado em `App.tsx`.
+4. **Ícones SVG com `lucide-react`** (licença ISC) através de um componente `Icon`, usando
+   `currentColor` para seguir o tema. Os emojis da UI saem.
+5. **Workspace = lista de raízes** `{ connectionId, namespace, label?, readOnly? }`. O estado por raiz
+   (documentos, filtro, pastas expandidas, carregamento) sai do `ConnectionsPanel` para um hook por
+   raiz. As abas já carregam `connectionId`/`namespace`, então salvar continua igual.
+6. **Ambiente por conexão** (`dev | test | prod`, cor opcional) guardado em `localStorage` por
+   `connectionId`. Prod liga confirmações antes de salvar/compilar/executar SQL.
+
+## Checagens antes de cada commit
+
+`npx tsc --noEmit` · `npm test` (Vitest, a partir da T0.1) · sem ESLint (decisão do dono).
+Rust: não verificável localmente (ver decisão 1).
+Verificação visual: o app só funciona dentro do Tauri (`pnpm tauri dev`); o dono valida no fim de
+cada fase.
+
+---
+
+## Fase 0: fundações
+
+- [ ] **T0.1 Vitest.** Adicionar `vitest` (dev), scripts `test` e `typecheck` no `package.json`.
+  Primeiros testes para `utils/glob.ts` e `utils/documentTree.ts`.
+  *Aceite:* `npm test` roda e passa; `tsc` passa.
+- [ ] **T0.2 Ícones.** `lucide-react` + `src/components/Icon.tsx`. Trocar emojis em
+  `FileExplorer`, `ConnectionsPanel` (ações das seções, lista de conexões), `SpecsPanel`, abas
+  (`App.tsx`), `WelcomePanel`. Ícone por tipo de arquivo (`.cls`, `.mac/.int`, `.inc`, CSP, `.md`,
+  outros) e pasta aberta/fechada.
+  *Aceite:* nenhum emoji restante como ícone de UI; ícones mudam de cor com o tema.
+
+## Fase 1: ganhos rápidos
+
+- [ ] **T1.1 Formulário de conexão.** Campo `pathPrefix` (hoje existe no tipo mas não no form);
+  botão "Testar" dentro do modal (antes de salvar); ação "Duplicar" na lista; colar URL
+  (`https://host:port/prefix`) preenche host/porta/https/prefixo (`utils/serverUrl.ts`, testado).
+- [ ] **T1.2 Layout e sessão.** `utils/session.ts` (testado): salvar largura da sidebar, altura e
+  estado do output, painel aberto, abas abertas (código: conexão/ns/doc; spec: caminho; SQL: texto),
+  aba ativa. Restaurar ao abrir (documentos são buscados de novo; abas cujo servidor falhar entram
+  com aviso no output, não quebram a restauração). Conteúdo não salvo **não** é restaurado.
+- [ ] **T1.3 Explorador: barra e estado.** Barra compacta: filtro com ícone de funil que abre menu
+  com "Mostrar arquivos do sistema" (texto longo vira tooltip). Botões Recolher tudo e Atualizar.
+  Pastas expandidas persistidas por conexão+namespace (`utils/treeState.ts`, testado). Ao filtrar,
+  expandir pastas com resultados e destacar o trecho. Trocar `window.confirm` do mover pelo modal
+  próprio.
+- [ ] **T1.4 Explorador: teclado, ARIA, revelar.** ↑/↓, ←/→ (recolher/expandir/ir ao pai),
+  Enter, Home/End, digitar para pular; `role="tree"`/`treeitem`/`aria-expanded`/`aria-selected`.
+  Destacar o arquivo da aba ativa e comando "Revelar no explorador" (expande e rola até ele).
+- [ ] **T1.5 Abas.** Menu de contexto (Fechar, Fechar outras, Fechar à direita, Fechar todas,
+  Copiar nome, Revelar no explorador); arrastar para reordenar; Ctrl+W fecha; Ctrl+Tab /
+  Ctrl+Shift+Tab alternam. Fechar várias respeita o fluxo de "alterações não salvas".
+
+## Fase 2: barra de título, comandos e status
+
+- [ ] **T2.1 Registro de comandos + paleta.** `src/commands/registry.ts` com
+  `{ id, title, category, shortcut?, when?, run }`; atalhos globais saem do `useEffect` do
+  `App.tsx` para um despachante único. Paleta (Ctrl+Shift+P) com busca fuzzy (`utils/fuzzy.ts`,
+  testado). Menus montados a partir do registro. Novo menu **Editar** (desfazer, refazer,
+  localizar, substituir, ir para linha, via ações do Monaco) e **Ajuda** (atalhos, versão,
+  verificar atualizações, sobre). Menus do Studio agrupados em um menu "Controle de Código".
+  "Importar Tema" e "Configurações" juntos no lugar certo.
+- [ ] **T2.2 MenuBar acessível.** Alt foca a barra; ←/→ entre menus, ↑/↓ nos itens, Enter/Esc,
+  → abre submenu; separadores; `role="menubar"/"menu"/"menuitem"`.
+- [ ] **T2.3 Barra de título.** Centro: Command Center ("Buscar… — conexão / namespace") que abre
+  Quick Open; digitar `>` vira paleta. Chip de contexto (conexão · namespace, cor do ambiente) com
+  dropdown para trocar namespace. Direita: alternar sidebar e painel inferior. Voltar/avançar
+  (Alt+←/→) com histórico de navegação (`utils/navHistory.ts`, testado) alimentado por abrir
+  documento e ir para definição.
+- [ ] **T2.4 Barra de status.** Conexão + namespace (cor do ambiente), linha/coluna, só leitura /
+  motivo, estado da última compilação, atividade do agente, versão/atualização.
+- [ ] **T2.5 Activity bar.** Coluna vertical à esquerda: Explorador, Busca, Servidores, Specs.
+  A busca em arquivos sai da aba do output e vira view da sidebar (reaproveitando `SearchPanel`).
+  Conexões viram a view "Servidores". View ativa persistida.
+
+## Fase 3: workspaces e ambientes
+
+- [ ] **T3.1 Ambiente da conexão.** `utils/connectionMeta.ts` (testado): `{ environment, color? }`
+  por `connectionId`. Campo no formulário; tag colorida na lista de servidores, no chip da barra de
+  título e na barra de status. Limpar metadado ao excluir a conexão.
+- [ ] **T3.2 Modelo de workspace.** `utils/workspaces.ts` (testado): CRUD de workspaces e raízes,
+  workspace ativo, migração (sem workspace salvo → cria "Padrão" vazio; se houver última conexão
+  da sessão, adiciona como raiz). Remover raízes de conexões excluídas.
+- [ ] **T3.3 Explorador multi-root.** Refatorar `ConnectionsPanel` → explorador de workspace:
+  cada raiz é um nó de topo "Conexão · NAMESPACE" com tag de ambiente, carregamento/erro próprios,
+  menu de contexto (Atualizar, Remover do workspace, Só leitura, Trocar namespace). Hook
+  `useRootDocuments`. Novo arquivo/classe/exportar operam na raiz do nó clicado. Conectar a um
+  servidor pela view Servidores = adicionar raiz ao workspace ativo.
+- [ ] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,
+  renomear, excluir e adicionar raiz (conexão + namespace, lista de namespaces vinda do servidor).
+- [ ] **T3.5 Abas e escopo.** Abas mostram a cor da raiz; título desambiguado quando o mesmo
+  documento está aberto em duas raízes (`User.Foo.cls — DEV`). Quick Open e Busca ganham seletor
+  de escopo (raiz atual / todas / uma raiz). SQL, API Tester e Agente usam a raiz da aba ativa ou
+  pedem para escolher.
+- [ ] **T3.6 Segurança em produção.** Em raiz de conexão `prod`: faixa colorida na barra de
+  título/abas, confirmação antes de salvar+compilar e antes de executar SQL; raiz "Só leitura"
+  bloqueia edição (editor readOnly com motivo).
+
+## Fase 4: recursos grandes
+
+- [ ] **T4.1 Comparar entre raízes.** "Comparar com…" no explorador e na aba: escolhe outra raiz,
+  busca o mesmo documento e abre aba de diff (Monaco DiffEditor). Documento inexistente na outra
+  raiz → mensagem clara.
+- [ ] **T4.2 Importar XML.** Arquivo → Importar XML…: seleciona arquivos `.xml`, converte via
+  `POST /api/atelier/v7/{ns}/cvt/xml/doc` usando o `callRoute` existente (exige API ≥ 7; abaixo
+  disso, mensagem explicando). Mostra a lista de documentos, confirma, salva e compila.
+- [ ] **T4.3 Inspector de classe.** Painel lateral da aba `.cls`: lista parâmetros, propriedades,
+  métodos, índices etc. com suas keywords; clicar navega no editor; editar valores simples
+  (tipo, keywords, valor de parâmetro) reescreve o trecho no buffer (fica sujo até salvar).
+  Parser UDL em `utils/udlClass.ts` (testado).
+- [ ] **T4.4 Importar servidores do Studio.** Comando Rust que lê
+  `HKLM\SOFTWARE\(WOW6432Node\)Intersystems\Cache\Servers` (via `reg query`, sem crate nova) e
+  devolve host/porta/nome; tela de pré-visualização para escolher quais criar.
+  **Risco:** não compila localmente; precisa de Build Tools do VS instalados ou de um build de CI.
+
+## Riscos
+
+- `App.tsx` (1.8k linhas) e `ConnectionsPanel.tsx` (943) concentram estado; T2.1 e T3.3 são as
+  tarefas mais arriscadas. Fazer em passos pequenos e verificar no app ao fim de cada fase.
+- Sem testes de componente, regressões visuais só aparecem no `pnpm tauri dev`.
+- `cvt/xml/doc` depende da versão do IRIS do usuário.
