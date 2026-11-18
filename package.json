@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -16,6 +18,7 @@
     "@tauri-apps/plugin-updater": "^2.11.0",
     "diff": "^9.0.0",
     "dompurify": "^3.4.8",
+    "lucide-react": "^1.74.0",
     "marked": "^14.0.0",
     "monaco-editor": "^0.56.0",
     "react": "^19.2.7",
@@ -30,6 +33,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "typescript": "~6.0.2",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "vitest": "^5.1.0"
   }
 }
