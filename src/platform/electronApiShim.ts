@@ -18,6 +18,7 @@ import type {
   AgentSession,
   AiSaveConfigArgs,
   AiSettingsView,
+  ClaudeCodeStatus,
   AtelierDocNameEntry,
   AtelierDocument,
   AtelierQueryResult,
@@ -281,6 +282,7 @@ function contextBridgeShim(): void {
       getConfig: () => call<AiSettingsView>("ai_get_config"),
       saveConfig: (args: AiSaveConfigArgs) => call<AiSettingsView>("ai_save_config", { args }),
       modelList: (providerId) => call<string[]>("model_list", { providerId }),
+      claudeCodeStatus: () => call<ClaudeCodeStatus>("claude_code_status"),
     },
   };
 }

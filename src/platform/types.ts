@@ -140,6 +140,14 @@ export interface AiSettingsView {
   savedKeyProviders: string[];
 }
 
+export interface ClaudeCodeStatus {
+  installed: boolean;
+  version: string | null;
+  /** null = CLI found but the login state couldn't be determined. */
+  loggedIn: boolean | null;
+  detail: string | null;
+}
+
 export interface AiSaveConfigArgs {
   providerId: string;
   model: string;
@@ -295,6 +303,8 @@ export interface ElectronAPI {
     /** Models the bundled opencode can actually use (`opencode models`). Pass a provider id to
      * scope to that provider; providers not configured come back empty. */
     modelList: (providerId?: string) => Promise<string[]>;
+    /** Whether the local Claude Code CLI is installed and logged in (`claude auth status`). */
+    claudeCodeStatus: () => Promise<ClaudeCodeStatus>;
   };
 }
 

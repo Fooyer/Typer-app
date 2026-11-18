@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { UpdaterStatus } from "../platform/types";
+import type { ClaudeCodeStatus, UpdaterStatus } from "../platform/types";
 import type { AppTheme } from "../themes/registry";
 import {
   AI_PROVIDERS,
+  CLAUDE_CODE_PROVIDER_ID,
   loadAiPreference,
   saveAiPreference,
 } from "../utils/aiPreference";
@@ -157,7 +158,28 @@ function SettingsModal({
   }, [hasElectronAPI, providerId]);
 
   const isDefaultProvider = providerId === "default";
-  const keyProviders = AI_PROVIDERS.filter((p) => p.id !== "default");
+  const isClaudeCode = providerId === CLAUDE_CODE_PROVIDER_ID;
+  const keyProviders = AI_PROVIDERS.filter((p) => p.id !== "default" && p.usesApiKey !== false);
+
+  const [claudeStatus, setClaudeStatus] = useState<ClaudeCodeStatus | null>(null);
+  const [claudeChecking, setClaudeChecking] = useState(false);
+
+  async function checkClaudeStatus() {
+    if (!hasElectronAPI) return;
+    setClaudeChecking(true);
+    try {
+      setClaudeStatus(await window.electronAPI.ai.claudeCodeStatus());
+    } catch {
+      setClaudeStatus({ installed: false, version: null, loggedIn: null, detail: null });
+    } finally {
+      setClaudeChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isClaudeCode) void checkClaudeStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isClaudeCode]);
 
   function setApiKeyValue(id: string, value: string) {
     setApiKeys((prev) => ({ ...prev, [id]: value }));
@@ -354,6 +376,51 @@ function SettingsModal({
                       </select>
                     </label>
 
+                    {isClaudeCode && (
+                      <div className="settings-field">
+                        <span className="settings-key-row">
+                          Claude Code neste computador
+                          {claudeChecking ? (
+                            <em className="settings-key-status">verificando…</em>
+                          ) : claudeStatus?.installed && claudeStatus.loggedIn !== false ? (
+                            <em className="settings-key-status ok">
+                              {claudeStatus.loggedIn ? "conectado" : "instalado"}
+                            </em>
+                          ) : (
+                            <em className="settings-key-status missing">
+                              {claudeStatus?.installed ? "sem login" : "não encontrado"}
+                            </em>
+                          )}
+                        </span>
+                        {claudeStatus?.installed && (
+                          <span className="settings-hint">
+                            {[claudeStatus.version, claudeStatus.detail].filter(Boolean).join(" · ")}
+                          </span>
+                        )}
+                        {claudeStatus && !claudeStatus.installed && (
+                          <span className="settings-hint">
+                            Não encontrei o Claude Code: nem o comando <code>claude</code> no PATH,
+                            nem o que acompanha o app desktop do Claude. Instale um deles e
+                            clique em verificar novamente.
+                          </span>
+                        )}
+                        {claudeStatus?.installed && claudeStatus.loggedIn === false && (
+                          <span className="settings-hint">
+                            Abra um terminal, rode <code>claude</code> e use <code>/login</code> com
+                            a sua conta do plano. Depois clique em verificar novamente.
+                          </span>
+                        )}
+                        <span className="settings-hint">
+                          O app usa o login do seu próprio Claude Code (consumo do plano, não da API).
+                          Nenhuma credencial passa por aqui, e <code>ANTHROPIC_API_KEY</code> é
+                          ignorada para não cobrar na API.
+                        </span>
+                        <button type="button" onClick={() => void checkClaudeStatus()} disabled={claudeChecking}>
+                          Verificar novamente
+                        </button>
+                      </div>
+                    )}
+
                     <label className="settings-field">
                       <span>Modelo</span>
                       <div className="settings-model-input">
@@ -365,7 +432,9 @@ function SettingsModal({
                           placeholder={
                             isDefaultProvider
                               ? "modelo padrão do opencode"
-                              : "digite o id do modelo aceito pelo provedor"
+                              : isClaudeCode
+                                ? "vazio = padrão do seu Claude Code (ou sonnet, opus, haiku)"
+                                : "digite o id do modelo aceito pelo provedor"
                           }
                         />
                         {modelsLoading && (

@@ -6,12 +6,23 @@
 export interface AiProviderOption {
   id: string;
   label: string;
+  /** False for runtimes that authenticate on their own (the Claude Code CLI's plan login), so the
+   * Settings screen doesn't offer an API-key field for them. Defaults to true. */
+  usesApiKey?: boolean;
 }
+
+/** Provider id that runs the agent through the user's local Claude Code CLI instead of opencode. */
+export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
 
 export const AI_PROVIDERS: AiProviderOption[] = [
   {
     id: "default",
     label: "Padrão do opencode",
+  },
+  {
+    id: CLAUDE_CODE_PROVIDER_ID,
+    label: "Claude Code (login do plano)",
+    usesApiKey: false,
   },
   {
     id: "anthropic",

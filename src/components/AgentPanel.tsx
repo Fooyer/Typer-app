@@ -1040,7 +1040,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
             <textarea
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Peça algo ao opencode sobre este namespace…"
+              placeholder="Peça algo ao agente sobre este namespace…"
               disabled={running}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
