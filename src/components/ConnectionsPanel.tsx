@@ -42,6 +42,9 @@ interface ConnectionsPanelProps {
   onOpenSpec?: (path: string, name: string, content: string) => void;
   onSpecDeleted?: (specPath: string) => void;
   onSpecRenamed?: (oldPath: string, newPath: string, newName: string) => void;
+  /** Document of the active editor tab; highlighted in the explorer when it belongs to the shown
+   * connection and namespace. */
+  activeDocument?: { connectionId: string; namespace: string; docName: string } | null;
 }
 
 export interface ConnectionsPanelHandle {
@@ -58,6 +61,9 @@ export interface ConnectionsPanelHandle {
    * null when no connection is active. Lets the Welcome page call things like "open class" and
    * "find in files" even when the active tab itself (the welcome tab) has no server context. */
   getActiveContext: () => { connectionId: string; namespace: string } | null;
+  /** Reveals a document in the explorer tree (expands its folders, selects and scrolls to it).
+   * Returns false when the connection/namespace shown is not the document's, or it is not listed. */
+  revealDocument: (connectionId: string, namespace: string, docName: string) => boolean;
 }
 
 function escapeRegExp(value: string): string {
@@ -96,6 +102,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onOpenSpec,
       onSpecDeleted,
       onSpecRenamed,
+      activeDocument = null,
     }: ConnectionsPanelProps,
     ref,
   ) {
@@ -313,6 +320,11 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         getActiveContext() {
           const current = activeConnectionRef.current;
           return current ? { connectionId: current.id, namespace: current.namespace } : null;
+        },
+        revealDocument(connectionId: string, namespace: string, docName: string) {
+          const current = activeConnectionRef.current;
+          if (!current || current.id !== connectionId || current.namespace !== namespace) return false;
+          return fileExplorerRef.current?.revealDocument(docName) ?? false;
         },
         openExportDialog(initialDocNames: string[]) {
           setExportInitial(initialDocNames);
@@ -699,6 +711,13 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 onMove={requestMove}
                 treeKey={treeStateKey(activeId, activeNamespace)}
                 filter={filter}
+                activeDocName={
+                  activeDocument &&
+                  activeDocument.connectionId === activeId &&
+                  activeDocument.namespace === activeNamespace
+                    ? activeDocument.docName
+                    : null
+                }
               />
             </div>
           )}

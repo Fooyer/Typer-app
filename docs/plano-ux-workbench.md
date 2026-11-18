@@ -56,7 +56,7 @@ cada fase.
   Pastas expandidas persistidas por conexão+namespace (`utils/treeState.ts`, testado). Ao filtrar,
   expandir pastas com resultados e destacar o trecho. Trocar `window.confirm` do mover pelo modal
   próprio.
-- [ ] **T1.4 Explorador: teclado, ARIA, revelar.** ↑/↓, ←/→ (recolher/expandir/ir ao pai),
+- [x] **T1.4 Explorador: teclado, ARIA, revelar.** ↑/↓, ←/→ (recolher/expandir/ir ao pai),
   Enter, Home/End, digitar para pular; `role="tree"`/`treeitem`/`aria-expanded`/`aria-selected`.
   Destacar o arquivo da aba ativa e comando "Revelar no explorador" (expande e rola até ele).
 - [ ] **T1.5 Abas.** Menu de contexto (Fechar, Fechar outras, Fechar à direita, Fechar todas,

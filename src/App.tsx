@@ -795,6 +795,31 @@ function App() {
     setSearchStatus("Pesquisa cancelada.");
   }
 
+  /** Reveals a tab's document in the Explorer tree (defaults to the active tab). Opens the sidebar
+   * first when it is closed. Only works for the connection/namespace the Explorer currently shows. */
+  function revealTabInExplorer(tabId: string | null = activeTabId) {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab?.connectionId || !tab.namespace || !tab.docName) {
+      appendLog("Revelar no explorador: a aba não é um documento do servidor.", "warn");
+      return;
+    }
+    const { connectionId, namespace, docName } = tab;
+    const attempt = () => {
+      const revealed = connectionsPanelRef.current?.revealDocument(connectionId, namespace, docName);
+      if (!revealed) {
+        appendLog(
+          `Revelar no explorador: ${docName} não está na conexão/namespace exibidos (${namespace}). Selecione-os no explorador.`,
+          "warn",
+        );
+      }
+    };
+    if (panelOpen) attempt();
+    else {
+      setPanelOpen(true);
+      setTimeout(attempt, 150);
+    }
+  }
+
   function openFindInFiles() {
     setOutputOpen(true);
     setOutputTab("search");
@@ -1523,6 +1548,10 @@ function App() {
           checked: outputOpen,
           onSelect: () => setOutputOpen((open) => !open),
         },
+        {
+          label: "Revelar no explorador",
+          onSelect: () => revealTabInExplorer(),
+        },
         { label: "Localizar em Arquivos…", shortcut: "Ctrl+Shift+F", onSelect: openFindInFiles },
         { label: "Consulta SQL…", onSelect: openSqlTab },
         {
@@ -1663,6 +1692,15 @@ function App() {
                 onOpenSpec={openSpecTab}
                 onSpecDeleted={handleSpecDeleted}
                 onSpecRenamed={handleSpecRenamed}
+                activeDocument={
+                  activeTab?.connectionId && activeTab.namespace && activeTab.docName
+                    ? {
+                        connectionId: activeTab.connectionId,
+                        namespace: activeTab.namespace,
+                        docName: activeTab.docName,
+                      }
+                    : null
+                }
               />
             </div>
             <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />
