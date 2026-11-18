@@ -1,4 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Activity, Bot, Braces, FilePlus, Pencil, PlugZap, Server, Trash2, Upload, X } from "lucide-react";
+import { Icon } from "./Icon";
 import type { ConnectionProfile, AtelierDocNameEntry } from "../platform/types";
 import {
   buildDocumentTree,
@@ -583,18 +585,19 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           actions={
             activeId ? (
               <>
-                <button type="button" onClick={() => openNewClassDialog()} title="Nova classe">
-                  🧩+
+                <button type="button" onClick={() => openNewClassDialog()} title="Nova classe" aria-label="Nova classe">
+                  <Icon icon={Braces} />
                 </button>
-                <button type="button" onClick={() => openNewFileDialog()} title="Novo arquivo">
-                  📄+
+                <button type="button" onClick={() => openNewFileDialog()} title="Novo arquivo" aria-label="Novo arquivo">
+                  <Icon icon={FilePlus} />
                 </button>
                 <button
                   type="button"
                   onClick={() => openExportDialog([])}
                   title="Exportar classes como XML…"
+                  aria-label="Exportar classes como XML"
                 >
-                  📤
+                  <Icon icon={Upload} />
                 </button>
               </>
             ) : undefined
@@ -674,24 +677,26 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   onClick={() => connect(connection)}
                   title="Conectar e ver arquivos"
                 >
-                  🖥️ {connection.name || `${connection.host}:${connection.port}`}
+                  <Icon icon={Server} /> {connection.name || `${connection.host}:${connection.port}`}
                 </span>
                 <button
                   type="button"
                   onClick={() => testConnection(connection.id)}
                   title="Testar conexão"
+                  aria-label="Testar conexão"
                 >
-                  ●
+                  <Icon icon={Activity} />
                 </button>
-                <button type="button" onClick={() => editConnection(connection)} title="Editar">
-                  ✎
+                <button type="button" onClick={() => editConnection(connection)} title="Editar" aria-label="Editar">
+                  <Icon icon={Pencil} />
                 </button>
                 <button
                   type="button"
                   onClick={() => requestDeleteConnection(connection)}
                   title="Remover"
+                  aria-label="Remover"
                 >
-                  ✕
+                  <Icon icon={X} />
                 </button>
               </li>
             ))}
@@ -773,10 +778,10 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         {contextMenu && (
           <ul className="context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
             {contextMenu.node === null && (
-              <li onClick={() => openNewClassDialog()}>🧩 Nova Classe…</li>
+              <li onClick={() => openNewClassDialog()}><span className="menu-icon"><Icon icon={Braces} size={14} /></span>Nova Classe…</li>
             )}
             {contextMenu.node === null && (
-              <li onClick={() => openNewFileDialog()}>📄 Novo Arquivo…</li>
+              <li onClick={() => openNewFileDialog()}><span className="menu-icon"><Icon icon={FilePlus} size={14} /></span>Novo Arquivo…</li>
             )}
             {contextMenu.node === null && onOpenAgent && (
               <li
@@ -785,12 +790,12 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   if (activeId && activeNamespace) onOpenAgent(activeId, activeNamespace);
                 }}
               >
-                🤖 Abrir agente (opencode)…
+                <span className="menu-icon"><Icon icon={Bot} size={14} /></span>Abrir agente (opencode)…
               </li>
             )}
             {contextMenu.selectedNodes.length > 1 && (
               <li onClick={() => openExportDialogForNodes(contextMenu.selectedNodes)}>
-                📤 Exportar {contextMenu.selectedNodes.length} itens como XML…
+                <span className="menu-icon"><Icon icon={Upload} size={14} /></span>Exportar {contextMenu.selectedNodes.length} itens como XML…
               </li>
             )}
             {contextMenu.selectedNodes.length <= 1 &&
@@ -801,14 +806,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   <>
                     <>
                       <li onClick={() => openNewClassDialog(`${folder.path}.`)}>
-                        🧩 Nova Classe aqui…
+                        <span className="menu-icon"><Icon icon={Braces} size={14} /></span>Nova Classe aqui…
                       </li>
                       <li onClick={() => openNewFileDialog(`${folder.path.replace(/\./g, "/")}/`)}>
-                        📄 Novo Arquivo aqui…
+                        <span className="menu-icon"><Icon icon={FilePlus} size={14} /></span>Novo Arquivo aqui…
                       </li>
-                      <li onClick={() => requestRename(folder)}>✎ Renomear…</li>
+                      <li onClick={() => requestRename(folder)}><span className="menu-icon"><Icon icon={Pencil} size={14} /></span>Renomear…</li>
                       <li onClick={() => openExportDialogForNodes([folder])}>
-                        📤 Exportar pasta como XML…
+                        <span className="menu-icon"><Icon icon={Upload} size={14} /></span>Exportar pasta como XML…
                       </li>
                     </>
                   </>
@@ -820,9 +825,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 const file = contextMenu.node as TreeFile;
                 return (
                   <>
-                    <li onClick={() => requestRename(file)}>✎ Renomear…</li>
+                    <li onClick={() => requestRename(file)}><span className="menu-icon"><Icon icon={Pencil} size={14} /></span>Renomear…</li>
                     {file.docName.toLowerCase().endsWith(".cls") && (
-                      <li onClick={() => openExportDialogForNodes([file])}>📤 Exportar como XML…</li>
+                      <li onClick={() => openExportDialogForNodes([file])}><span className="menu-icon"><Icon icon={Upload} size={14} /></span>Exportar como XML…</li>
                     )}
                     {file.docName.toLowerCase().endsWith(".cls") && onOpenApiTester && (
                       <li
@@ -832,10 +837,10 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                             onOpenApiTester(activeId, activeNamespace, file.docName);
                         }}
                       >
-                        🔌 Testar Rotas da API…
+                        <span className="menu-icon"><Icon icon={PlugZap} size={14} /></span>Testar Rotas da API…
                       </li>
                     )}
-                    <li onClick={() => requestDelete(file)}>🗑️ Excluir</li>
+                    <li onClick={() => requestDelete(file)}><span className="menu-icon"><Icon icon={Trash2} size={14} /></span>Excluir</li>
                   </>
                 );
               })()}

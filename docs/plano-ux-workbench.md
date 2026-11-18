@@ -33,10 +33,10 @@ cada fase.
 
 ## Fase 0: fundações
 
-- [ ] **T0.1 Vitest.** Adicionar `vitest` (dev), scripts `test` e `typecheck` no `package.json`.
+- [x] **T0.1 Vitest.** Adicionar `vitest` (dev), scripts `test` e `typecheck` no `package.json`.
   Primeiros testes para `utils/glob.ts` e `utils/documentTree.ts`.
   *Aceite:* `npm test` roda e passa; `tsc` passa.
-- [ ] **T0.2 Ícones.** `lucide-react` + `src/components/Icon.tsx`. Trocar emojis em
+- [x] **T0.2 Ícones.** `lucide-react` + `src/components/Icon.tsx`. Trocar emojis em
   `FileExplorer`, `ConnectionsPanel` (ações das seções, lista de conexões), `SpecsPanel`, abas
   (`App.tsx`), `WelcomePanel`. Ícone por tipo de arquivo (`.cls`, `.mac/.int`, `.inc`, CSP, `.md`,
   outros) e pasta aberta/fechada.

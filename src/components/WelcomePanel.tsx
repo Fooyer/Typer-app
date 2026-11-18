@@ -1,3 +1,5 @@
+import { Braces, Database, Palette, Search, Server, Settings } from "lucide-react";
+import { Icon } from "./Icon";
 import AppLogo from "./AppLogo";
 
 interface WelcomePanelProps {
@@ -38,7 +40,7 @@ function WelcomePanel({
         <section className="welcome-section">
           <h2 className="welcome-section-title">Começar</h2>
           <button type="button" className="welcome-action" onClick={onShowSidebar}>
-            <span className="welcome-action-icon">🖥️</span>
+            <span className="welcome-action-icon"><Icon icon={Server} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Conectar ao Servidor</strong>
               <span className="welcome-action-desc">
@@ -47,7 +49,7 @@ function WelcomePanel({
             </span>
           </button>
           <button type="button" className="welcome-action" onClick={onOpenClass}>
-            <span className="welcome-action-icon">🧩</span>
+            <span className="welcome-action-icon"><Icon icon={Braces} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Abrir Classe…</strong>
               <span className="welcome-action-desc">
@@ -57,7 +59,7 @@ function WelcomePanel({
             <kbd className="welcome-key">Ctrl+O</kbd>
           </button>
           <button type="button" className="welcome-action" onClick={onNewSql}>
-            <span className="welcome-action-icon">🗄️</span>
+            <span className="welcome-action-icon"><Icon icon={Database} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Nova consulta SQL</strong>
               <span className="welcome-action-desc">
@@ -66,7 +68,7 @@ function WelcomePanel({
             </span>
           </button>
           <button type="button" className="welcome-action" onClick={onFindInFiles}>
-            <span className="welcome-action-icon">🔍</span>
+            <span className="welcome-action-icon"><Icon icon={Search} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Localizar em Arquivos</strong>
               <span className="welcome-action-desc">
@@ -80,7 +82,7 @@ function WelcomePanel({
         <section className="welcome-section">
           <h2 className="welcome-section-title">Personalizar</h2>
           <button type="button" className="welcome-action" onClick={onImportTheme}>
-            <span className="welcome-action-icon">🎨</span>
+            <span className="welcome-action-icon"><Icon icon={Palette} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Importar Tema…</strong>
               <span className="welcome-action-desc">
@@ -89,7 +91,7 @@ function WelcomePanel({
             </span>
           </button>
           <button type="button" className="welcome-action" onClick={onOpenSettings}>
-            <span className="welcome-action-icon">⚙️</span>
+            <span className="welcome-action-icon"><Icon icon={Settings} size={20} /></span>
             <span className="welcome-action-text">
               <strong>Configurações…</strong>
               <span className="welcome-action-desc">

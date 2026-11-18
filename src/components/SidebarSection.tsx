@@ -1,3 +1,5 @@
+import { ChevronDown } from "lucide-react";
+import { Icon } from "./Icon";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -50,7 +52,9 @@ function SidebarSection({
   return (
     <div className={`sidebar-section${collapsed ? " collapsed" : ""}${grow ? "" : " fixed-size"}`}>
       <div className="sidebar-section-header" onClick={onToggleCollapsed}>
-        <span className="sidebar-chevron">▾</span>
+        <span className="sidebar-chevron">
+          <Icon icon={ChevronDown} size={14} />
+        </span>
         <span className="sidebar-section-title">{title}</span>
         {actions && (
           <div className="sidebar-section-actions" onClick={(event) => event.stopPropagation()}>

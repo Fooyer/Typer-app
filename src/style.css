@@ -3931,3 +3931,90 @@ button.update-pill-ready:hover {
   color: var(--color-parameter) !important;
   font-style: var(--style-parameter, normal);
 }
+
+/* Icon alignment (lucide SVGs inherit currentColor) */
+.file-tree-icon,
+.file-tree-chevron,
+.sidebar-chevron,
+.specs-file-icon,
+.tab-title,
+.tab-close,
+.tab-new,
+.sidebar-section-actions button,
+.connections-list .connection-name,
+.connections-list button {
+  display: inline-flex;
+  align-items: center;
+}
+
+.file-tree-icon,
+.specs-file-icon,
+.file-tree-chevron,
+.sidebar-section-actions button {
+  justify-content: center;
+}
+
+.specs-file-icon {
+  flex: 0 0 auto;
+}
+
+.tab-title,
+.connections-list .connection-name {
+  gap: 6px;
+}
+
+.connections-list .connection-name svg,
+.tab-title svg {
+  flex: 0 0 auto;
+}
+
+.sidebar-chevron svg,
+.file-tree-icon svg,
+.file-tree-chevron svg {
+  display: block;
+}
+
+/* Fixed-width icon slot so context-menu labels align */
+.context-menu li {
+  display: flex;
+  align-items: center;
+}
+
+.menu-icon {
+  flex: 0 0 18px;
+  width: 18px;
+  margin-right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.agent-tool-icon,
+.agent-msg-avatar,
+.agent-msg-alert-icon,
+.agent-review-dialog-icon,
+.agent-panel-history-tab-icon,
+.settings-tab-icon,
+.search-result-chevron,
+.menu-item-check,
+.menu-item-arrow,
+.agent-review-row-toggle,
+.settings-close,
+.agent-panel-namespace,
+.agent-panel-run-button,
+.agent-panel-secondary,
+.sql-sort-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.agent-panel-namespace {
+  justify-content: flex-start;
+}
+
+.agent-panel-run-button,
+.agent-panel-secondary {
+  gap: 6px;
+}

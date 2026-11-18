@@ -1,3 +1,5 @@
+import { Check, ChevronRight } from "lucide-react";
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 
 export interface MenuItem {
@@ -67,10 +69,12 @@ function MenuItemRow({ item, onDone }: { item: MenuItem; onDone: () => void }) {
         onDone();
       }}
     >
-      <span className="menu-item-check">{item.checked ? "✓" : ""}</span>
+      <span className="menu-item-check">{item.checked ? <Icon icon={Check} size={14} /> : null}</span>
       <span className="menu-item-label">{item.label}</span>
       {item.shortcut && <span className="menu-item-shortcut">{item.shortcut}</span>}
-      {item.submenu && <span className="menu-item-arrow">▸</span>}
+      {item.submenu && <span className="menu-item-arrow">
+          <Icon icon={ChevronRight} size={14} />
+        </span>}
       {item.submenu && submenuOpen && (
         <ul className="menu-dropdown menu-submenu">
           {item.submenu.map((sub) => (

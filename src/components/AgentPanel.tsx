@@ -1,4 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  FileDiff,
+  MessageSquare,
+  Play,
+  Square,
+  Trash2,
+  TriangleAlert,
+  User,
+  X,
+} from "lucide-react";
+import { Icon, toolIconFor } from "./Icon";
 import { parseAgentLine, toolIcon } from "../utils/agentTranscript";
 import {
   loadChatHistory,
@@ -146,7 +162,7 @@ function ToolCard({ tool }: { tool: ChatToolEvent }) {
       open={failed || inProgress || isTask}
     >
       <summary>
-        <span className="agent-tool-icon">{failed ? "⚠️" : toolIcon(tool.tool)}</span>
+        <span className="agent-tool-icon">{failed ? <Icon icon={TriangleAlert} size={14} /> : <Icon icon={toolIconFor(tool.tool)} size={14} />}</span>
         <span className="agent-tool-name">{isTask ? "Sub-agente" : tool.tool}</span>
         {tool.title && <span className="agent-tool-title">{tool.title}</span>}
         {inProgress && <span className="agent-tool-running-spinner" aria-hidden="true" />}
@@ -770,7 +786,9 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
   return (
     <div className="agent-panel">
       <div className="agent-panel-header">
-        <span className="agent-panel-namespace">🤖 {namespace}</span>
+        <span className="agent-panel-namespace">
+          <Icon icon={Bot} size={14} /> {namespace}
+        </span>
         {aiLabel && (
           <span className="agent-panel-model-badge" title="Modelo configurado">
             {aiLabel}
@@ -795,14 +813,16 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
 
       {error && (
         <div className="agent-panel-error">
-          <span>⚠ {error}</span>
+          <span>
+            <Icon icon={TriangleAlert} size={14} /> {error}
+          </span>
           {error.includes("Só um agente pode rodar por vez") && !running && (
             <button type="button" className="agent-panel-secondary" onClick={forceResetLock}>
               Forçar liberação
             </button>
           )}
-          <button type="button" onClick={() => setError(null)}>
-            ×
+          <button type="button" onClick={() => setError(null)} title="Fechar" aria-label="Fechar">
+            <Icon icon={X} size={14} />
           </button>
         </div>
       )}
@@ -818,7 +838,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
               onClick={() => setRailTab((current) => (current === "changes" ? null : "changes"))}
               title="Alterações de código propostas pelo agente"
             >
-              <span className="agent-panel-history-tab-icon">📝</span>
+              <span className="agent-panel-history-tab-icon"><Icon icon={FileDiff} size={14} /></span>
               <span className="agent-panel-history-tab-label">
                 Alterações{reviews.length ? ` (${reviews.length})` : ""}
               </span>
@@ -829,7 +849,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
               onClick={() => setRailTab((current) => (current === "chats" ? null : "chats"))}
               title="Conversas anteriores neste namespace"
             >
-              <span className="agent-panel-history-tab-icon">💬</span>
+              <span className="agent-panel-history-tab-icon"><Icon icon={MessageSquare} size={14} /></span>
               <span className="agent-panel-history-tab-label">
                 Chats{chatSessions.length ? ` (${chatSessions.length})` : ""}
               </span>
@@ -867,8 +887,9 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                           className="agent-panel-chat-session-delete"
                           onClick={() => removeChatSession(session.id)}
                           title="Excluir este chat do histórico"
+                          aria-label="Excluir este chat do histórico"
                         >
-                          🗑
+                          <Icon icon={Trash2} size={13} />
                         </button>
                       </div>
                     ))
@@ -919,14 +940,16 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                               onClick={() => toggleEntryExpanded(row.entryKey)}
                             >
                               <span className="agent-review-row-toggle">
-                                {isExpanded ? "▾" : "▸"}
+                                {isExpanded ? <Icon icon={ChevronDown} size={12} /> : <Icon icon={ChevronRight} size={12} />}
                               </span>
                               <span>
-                                {row.entry.status === "approved"
-                                  ? "✅ "
-                                  : row.entry.status === "failed"
-                                    ? "⚠️ "
-                                    : "✕ "}
+                                {row.entry.status === "approved" ? (
+                                  <Icon icon={CircleCheck} size={14} />
+                                ) : row.entry.status === "failed" ? (
+                                  <Icon icon={TriangleAlert} size={14} />
+                                ) : (
+                                  <Icon icon={X} size={14} />
+                                )}{" "}
                                 {row.entry.name}
                               </span>
                             </button>
@@ -961,7 +984,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
               if (msg.role === "user") {
                 return (
                   <div key={msg.id} className="agent-msg agent-msg-user">
-                    <div className="agent-msg-avatar">👤</div>
+                    <div className="agent-msg-avatar"><Icon icon={User} size={16} /></div>
                     <div className="agent-msg-body">
                       <div className="agent-msg-bubble agent-msg-bubble-user">{msg.text}</div>
                     </div>
@@ -970,7 +993,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
               }
               return (
                 <div key={msg.id} className="agent-msg agent-msg-assistant">
-                  <div className="agent-msg-avatar">🤖</div>
+                  <div className="agent-msg-avatar"><Icon icon={Bot} size={16} /></div>
                   <div className="agent-msg-body">
                     {msg.reasoning && (
                       // Auto-open while streaming (so it doubles as "proof of life" on a long
@@ -995,7 +1018,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                     ) : null}
                     {msg.error && (
                       <div className="agent-msg-alert">
-                        <span className="agent-msg-alert-icon">⚠️</span>
+                        <span className="agent-msg-alert-icon"><Icon icon={TriangleAlert} size={16} /></span>
                         <span>{msg.error}</span>
                       </div>
                     )}
@@ -1007,11 +1030,11 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                       (stalled ? (
                         <div className="agent-panel-stalled">
                           <span>
-                            ⚠ O agente não responde há mais de {Math.round(STALL_MS / 1000)}s,
+                            <Icon icon={TriangleAlert} size={14} /> O agente não responde há mais de {Math.round(STALL_MS / 1000)}s,
                             pode estar travado.
                           </span>
                           <button type="button" className="agent-panel-secondary" onClick={abort}>
-                            ■ Parar
+                            <Icon icon={Square} size={12} fill="currentColor" /> Parar
                           </button>
                         </div>
                       ) : (
@@ -1055,7 +1078,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                 className="agent-panel-run-button agent-panel-stop-button"
                 onClick={abort}
               >
-                ■ Parar
+                <Icon icon={Square} size={12} fill="currentColor" /> Parar
               </button>
             ) : (
               <button
@@ -1064,7 +1087,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                 onClick={runPrompt}
                 disabled={!prompt.trim()}
               >
-                ▶ Executar (Enter)
+                <Icon icon={Play} size={12} fill="currentColor" /> Executar (Enter)
               </button>
             )}
           </div>
@@ -1076,7 +1099,7 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
           <div className="agent-review-dialog" key={activeReview.pendingId}>
             <div className="agent-review-dialog-header">
               <div className="agent-review-dialog-title">
-                <span className="agent-review-dialog-icon">📝</span>
+                <span className="agent-review-dialog-icon"><Icon icon={FileDiff} size={18} /></span>
                 <div>
                   <h3>{activeReview.name}</h3>
                   <span className="agent-review-dialog-subtitle">
@@ -1095,14 +1118,14 @@ function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPa
                 className="agent-panel-secondary"
                 onClick={() => resolvePending(activeReview.pendingId, false)}
               >
-                ✕ Rejeitar
+                <Icon icon={X} size={14} /> Rejeitar
               </button>
               <button
                 type="button"
                 className="agent-panel-run-button"
                 onClick={() => resolvePending(activeReview.pendingId, true)}
               >
-                ✓ Aprovar e salvar
+                <Icon icon={Check} size={14} /> Aprovar e salvar
               </button>
             </div>
           </div>

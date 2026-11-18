@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Bot, Info, Palette, X } from "lucide-react";
+import { Icon, type IconComponent } from "./Icon";
 import type { ClaudeCodeStatus, UpdaterStatus } from "../platform/types";
 import type { AppTheme } from "../themes/registry";
 import {
@@ -29,10 +31,10 @@ export interface SettingsModalProps {
 
 type SettingsTab = "aparencia" | "ia" | "sobre";
 
-const TABS: { id: SettingsTab; label: string; icon: string; desc: string }[] = [
-  { id: "aparencia", label: "Aparência", icon: "🎨", desc: "Tema, cores e destaque" },
-  { id: "ia", label: "Inteligência Artificial", icon: "🤖", desc: "Provedor, modelo e chaves" },
-  { id: "sobre", label: "Sobre", icon: "ℹ️", desc: "Versão e atualizações" },
+const TABS: { id: SettingsTab; label: string; icon: IconComponent; desc: string }[] = [
+  { id: "aparencia", label: "Aparência", icon: Palette, desc: "Tema, cores e destaque" },
+  { id: "ia", label: "Inteligência Artificial", icon: Bot, desc: "Provedor, modelo e chaves" },
+  { id: "sobre", label: "Sobre", icon: Info, desc: "Versão e atualizações" },
 ];
 
 // Presets shown alongside the free-form color picker — "Padrão" (null) restores the original brand
@@ -239,8 +241,8 @@ function SettingsModal({
             <h3>Configurações</h3>
             <p>Ajuste a aparência do Typer e a IA que alimenta o painel do agente.</p>
           </div>
-          <button type="button" className="settings-close" onClick={onClose} title="Fechar">
-            ✕
+          <button type="button" className="settings-close" onClick={onClose} title="Fechar" aria-label="Fechar">
+            <Icon icon={X} size={14} />
           </button>
         </div>
 
@@ -253,7 +255,9 @@ function SettingsModal({
                 className={`settings-tab${activeTab === tab.id ? " active" : ""}`}
                 onClick={() => setActiveTab(tab.id)}
               >
-                <span className="settings-tab-icon">{tab.icon}</span>
+                <span className="settings-tab-icon">
+                  <Icon icon={tab.icon} size={16} />
+                </span>
                 <span className="settings-tab-text">
                   <span className="settings-tab-label">{tab.label}</span>
                   <span className="settings-tab-desc">{tab.desc}</span>
@@ -337,7 +341,7 @@ function SettingsModal({
                         title="Cor personalizada"
                         style={isCustomAccent ? { background: accentOverride! } : undefined}
                       >
-                        🎨
+                        <Icon icon={Palette} size={14} />
                         <input
                           type="color"
                           value={accentOverride ?? "#7c3aed"}

@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-react";
+import { Icon } from "./components/Icon";
 import * as monaco from "monaco-editor";
 import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
@@ -1546,14 +1548,14 @@ function App() {
                   title={tab.readOnly ? (tab.readOnlyReason ?? "Somente leitura") : undefined}
                 >
                   <span className="tab-title">
-                    {tab.kind === "sql" ? "🗄️ " : ""}
-                    {tab.kind === "api" ? "🔌 " : ""}
-                    {tab.kind === "agent" ? "🤖 " : ""}
-                    {tab.kind === "spec" ? "📝 " : ""}
-                    {tab.kind === "welcome" ? "🏠 " : ""}
-                    {tab.readOnly ? "🔒 " : ""}
+                    {tab.kind === "sql" && <Icon icon={Database} size={14} />}
+                    {tab.kind === "api" && <Icon icon={PlugZap} size={14} />}
+                    {tab.kind === "agent" && <Icon icon={Bot} size={14} />}
+                    {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
+                    {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
+                    {tab.readOnly && <Icon icon={Lock} size={14} />}
                     {tab.title}
-                    {isDirty(tab) ? " ●" : ""}
+                    {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
                   </span>
                   <button
                       type="button"
@@ -1562,8 +1564,10 @@ function App() {
                         event.stopPropagation();
                         closeTab(tab.id);
                       }}
+                      title="Fechar"
+                      aria-label="Fechar aba"
                     >
-                      ×
+                      <Icon icon={X} size={14} />
                     </button>
                 </div>
               ))}
@@ -1574,8 +1578,9 @@ function App() {
                 className="tab-new"
                 onClick={openSqlTab}
                 title="Nova consulta SQL"
+                aria-label="Nova consulta SQL"
               >
-                🗄️
+                <Icon icon={Database} />
               </button>
             </div>
           </div>

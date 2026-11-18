@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, Play } from "lucide-react";
+import { Icon } from "./Icon";
 import type { ConnectionProfile, AtelierQueryResult } from "../platform/types";
 import type { LogLevel } from "./OutputPanel";
 
@@ -164,7 +166,13 @@ function SqlRunner({ onLog }: SqlRunnerProps) {
           disabled={running || !connectionId || !namespace}
         >
           {running && <span className="sql-run-spinner" aria-hidden="true" />}
-          {running ? "Executando…" : "▶ Executar (Ctrl+Enter)"}
+          {running ? (
+            "Executando…"
+          ) : (
+            <>
+              <Icon icon={Play} size={12} fill="currentColor" /> Executar (Ctrl+Enter)
+            </>
+          )}
         </button>
       </div>
       <textarea
@@ -204,7 +212,7 @@ function SqlRunner({ onLog }: SqlRunnerProps) {
                           {column}
                           {sortColumn === column && (
                             <span className="sql-sort-indicator" aria-hidden="true">
-                              {sortDirection === "asc" ? "▲" : "▼"}
+                              <Icon icon={sortDirection === "asc" ? ChevronUp : ChevronDown} size={12} />
                             </span>
                           )}
                         </th>

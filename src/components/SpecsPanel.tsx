@@ -1,3 +1,5 @@
+import { ClipboardList, FilePlus, FileText, FolderOpen, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import type { SpecFileEntry } from "../platform/types";
 import { loadSpecsDirOverride, saveSpecsDirOverride } from "../utils/specsPreference";
@@ -170,20 +172,22 @@ function SpecsPanel({
               type="button"
               onClick={() => void chooseDirectory()}
               title={dir ?? "Escolher pasta"}
+              aria-label="Escolher pasta"
             >
-              📁
+              <Icon icon={FolderOpen} />
             </button>
             {customDir && (
               <button
                 type="button"
                 onClick={() => void useDefaultDirectory()}
                 title="Usar pasta padrão"
+                aria-label="Usar pasta padrão"
               >
-                ↺
+                <Icon icon={RotateCcw} />
               </button>
             )}
-            <button type="button" onClick={openCreateDialog} title="Novo arquivo de spec">
-              📄+
+            <button type="button" onClick={openCreateDialog} title="Novo arquivo de spec" aria-label="Novo arquivo de spec">
+              <Icon icon={FilePlus} />
             </button>
           </>
         ) : undefined
@@ -214,7 +218,9 @@ function SpecsPanel({
                     setContextMenu({ x: event.clientX, y: event.clientY, file });
                   }}
                 >
-                  <span className="specs-file-icon">📝</span>
+                  <span className="specs-file-icon">
+                    <Icon icon={FileText} />
+                  </span>
                   {file.name}
                 </div>
               ))
@@ -225,14 +231,14 @@ function SpecsPanel({
 
       {contextMenu && (
         <ul className="context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
-          <li onClick={() => openRenameDialog(contextMenu.file)}>✎ Renomear…</li>
-          <li onClick={() => void deleteFile(contextMenu.file)}>🗑️ Excluir</li>
+          <li onClick={() => openRenameDialog(contextMenu.file)}><span className="menu-icon"><Icon icon={Pencil} size={14} /></span>Renomear…</li>
+          <li onClick={() => void deleteFile(contextMenu.file)}><span className="menu-icon"><Icon icon={Trash2} size={14} /></span>Excluir</li>
         </ul>
       )}
 
       {folderMenu && (
         <ul className="context-menu" style={{ left: folderMenu.x, top: folderMenu.y }}>
-          <li onClick={() => void applySddTemplate()}>📋 Criar template SDD</li>
+          <li onClick={() => void applySddTemplate()}><span className="menu-icon"><Icon icon={ClipboardList} size={14} /></span>Criar template SDD</li>
         </ul>
       )}
 

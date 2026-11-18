@@ -10,6 +10,8 @@ import {
 } from "react";
 import type { TreeFolder, TreeNode } from "../utils/documentTree";
 import { canReparent } from "../utils/documentTree";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Icon, fileIconFor, folderIconFor } from "./Icon";
 
 interface FileExplorerProps {
   nodes: TreeNode[];
@@ -24,24 +26,6 @@ export interface FileExplorerHandle {
   /** Enters inline rename mode for a node — used by the right-click "Renomear" menu item so it
    * edits the name in place instead of opening a separate dialog. */
   startRename: (node: TreeNode) => void;
-}
-
-const FILE_ICONS: Record<string, string> = {
-  cls: "🧩",
-  mac: "⚙️",
-  int: "⚙️",
-  inc: "🔖",
-  csp: "🌐",
-  csr: "🌐",
-  bas: "📜",
-  md: "📝",
-  txt: "📄",
-  json: "🧾",
-};
-
-function fileIcon(name: string): string {
-  const ext = name.split(".").pop()?.toLowerCase();
-  return (ext && FILE_ICONS[ext]) || "📄";
 }
 
 function nodeKey(node: TreeNode): string {
@@ -391,7 +375,7 @@ const FileTreeRow = memo(function FileTreeRow({
         {...dragHandlers}
       >
         {guides}
-        <span className="file-tree-icon">{fileIcon(node.name)}</span>
+        <span className="file-tree-icon"><Icon icon={fileIconFor(node.name)} /></span>
         {editing ? (
           <RenameInput
             initialValue={node.name}
@@ -417,8 +401,8 @@ const FileTreeRow = memo(function FileTreeRow({
       {...folderDropHandlers}
     >
       {guides}
-      <span className="file-tree-chevron">{expanded ? "▾" : "▸"}</span>
-      <span className="file-tree-icon">{expanded ? "📂" : "📁"}</span>
+      <span className="file-tree-chevron"><Icon icon={expanded ? ChevronDown : ChevronRight} size={12} /></span>
+      <span className="file-tree-icon"><Icon icon={folderIconFor(expanded)} /></span>
       {editing ? (
         <RenameInput
           initialValue={node.name}

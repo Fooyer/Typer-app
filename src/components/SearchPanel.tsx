@@ -1,3 +1,5 @@
+import { ChevronDown, ChevronRight, FileText } from "lucide-react";
+import { Icon } from "./Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface SearchMatch {
@@ -164,7 +166,10 @@ function SearchPanel({
             return (
               <div key={group.docName} className="search-result-group">
                 <div className="search-result-file" onClick={() => toggleGroup(group.docName)}>
-                  <span className="search-result-chevron">{collapsed ? "▸" : "▾"}</span>📄{" "}
+                  <span className="search-result-chevron">
+                    <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
+                  </span>
+                  <Icon icon={FileText} size={14} />{" "}
                   {group.docName}{" "}
                   <span className="search-result-count">({group.matches.length})</span>
                 </div>
