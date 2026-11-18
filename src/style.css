@@ -4018,3 +4018,79 @@ button.update-pill-ready:hover {
 .agent-panel-secondary {
   gap: 6px;
 }
+
+/* ---- Explorer: per-kind icon colors -------------------------------------------------------
+ * Icons inherit currentColor, so each kind just sets `color`. Dark palette by default, deeper
+ * tones for light themes so they keep contrast on a white sidebar. */
+:root {
+  --icon-folder: #e8b04b;
+  --icon-class: #6aa8ff;
+  --icon-routine: #f0883e;
+  --icon-intermediate: #b08968;
+  --icon-include: #e5c07b;
+  --icon-basic: #c792ea;
+  --icon-web: #2ec4b6;
+  --icon-script: #f7df1e;
+  --icon-style: #42a5f5;
+  --icon-xml: #ef6c4f;
+  --icon-bpl: #f06292;
+  --icon-dtl: #ec407a;
+  --icon-dfi: #4dd0e1;
+  --icon-message: #9ccc65;
+  --icon-lookup: #66bb6a;
+  --icon-json: #fbc02d;
+  --icon-markdown: #64b5f6;
+  --icon-text: #9e9e9e;
+  --icon-image: #ba68c8;
+  --icon-global: #ef5350;
+  --icon-package: #a1887f;
+  --icon-file: #9e9e9e;
+}
+
+:root[data-theme-kind="light"] {
+  --icon-folder: #c98a12;
+  --icon-class: #1f6feb;
+  --icon-routine: #d2600f;
+  --icon-intermediate: #8d6e63;
+  --icon-include: #b58900;
+  --icon-basic: #8e44ad;
+  --icon-web: #0f9488;
+  --icon-script: #b59f00;
+  --icon-style: #1976d2;
+  --icon-xml: #d84315;
+  --icon-bpl: #d81b60;
+  --icon-dtl: #c2185b;
+  --icon-dfi: #00838f;
+  --icon-message: #558b2f;
+  --icon-lookup: #2e7d32;
+  --icon-json: #c79100;
+  --icon-markdown: #1e88e5;
+  --icon-text: #757575;
+  --icon-image: #8e24aa;
+  --icon-global: #c62828;
+  --icon-package: #6d4c41;
+  --icon-file: #757575;
+}
+
+.file-tree-icon[data-kind="folder"] { color: var(--icon-folder); }
+.file-tree-icon[data-kind="class"] { color: var(--icon-class); }
+.file-tree-icon[data-kind="routine"] { color: var(--icon-routine); }
+.file-tree-icon[data-kind="intermediate"] { color: var(--icon-intermediate); }
+.file-tree-icon[data-kind="include"] { color: var(--icon-include); }
+.file-tree-icon[data-kind="basic"] { color: var(--icon-basic); }
+.file-tree-icon[data-kind="web"] { color: var(--icon-web); }
+.file-tree-icon[data-kind="script"] { color: var(--icon-script); }
+.file-tree-icon[data-kind="style"] { color: var(--icon-style); }
+.file-tree-icon[data-kind="xml"] { color: var(--icon-xml); }
+.file-tree-icon[data-kind="bpl"] { color: var(--icon-bpl); }
+.file-tree-icon[data-kind="dtl"] { color: var(--icon-dtl); }
+.file-tree-icon[data-kind="dfi"] { color: var(--icon-dfi); }
+.file-tree-icon[data-kind="message"] { color: var(--icon-message); }
+.file-tree-icon[data-kind="lookup"] { color: var(--icon-lookup); }
+.file-tree-icon[data-kind="json"] { color: var(--icon-json); }
+.file-tree-icon[data-kind="markdown"] { color: var(--icon-markdown); }
+.file-tree-icon[data-kind="text"] { color: var(--icon-text); }
+.file-tree-icon[data-kind="image"] { color: var(--icon-image); }
+.file-tree-icon[data-kind="global"] { color: var(--icon-global); }
+.file-tree-icon[data-kind="package"] { color: var(--icon-package); }
+.file-tree-icon[data-kind="file"] { color: var(--icon-file); }

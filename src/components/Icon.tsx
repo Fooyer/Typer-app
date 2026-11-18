@@ -1,21 +1,33 @@
 import type { ComponentType } from "react";
 import {
+  ArrowLeftRight,
   Braces,
   ClipboardList,
+  Code,
+  Cog,
+  Cpu,
+  Database,
   File,
-  Pencil,
-  Search,
-  Terminal,
-  Puzzle,
-  Wrench,
-  FileCog,
+  FileCode,
   FileJson,
-  FileSymlink,
   FileText,
   Folder,
   FolderOpen,
   Globe,
+  Hash,
+  Image,
+  LayoutDashboard,
+  MessageSquare,
+  Package,
+  Palette,
+  Pencil,
+  Puzzle,
   ScrollText,
+  Search,
+  Table,
+  Terminal,
+  Workflow,
+  Wrench,
   type LucideProps,
 } from "lucide-react";
 
@@ -49,23 +61,70 @@ export function Icon({
   );
 }
 
-const FILE_ICONS: Record<string, IconComponent> = {
-  cls: Braces,
-  mac: FileCog,
-  int: FileCog,
-  inc: FileSymlink,
-  csp: Globe,
-  csr: Globe,
-  bas: ScrollText,
-  md: FileText,
-  json: FileJson,
+/** Document kind derived from the extension — drives both the icon and its color
+ * (`.file-tree-icon[data-kind="…"]` in style.css). */
+export type FileKind =
+  | "class" | "routine" | "intermediate" | "include" | "basic" | "web" | "script" | "style"
+  | "xml" | "bpl" | "dtl" | "dfi" | "message" | "lookup" | "json" | "markdown" | "text"
+  | "image" | "global" | "package" | "file";
+
+const KIND_BY_EXT: Record<string, FileKind> = {
+  cls: "class",
+  mac: "routine",
+  int: "intermediate",
+  inc: "include",
+  bas: "basic", mvb: "basic", mvi: "basic",
+  csp: "web", csr: "web", html: "web", htm: "web",
+  js: "script", ts: "script",
+  css: "style",
+  xml: "xml",
+  bpl: "bpl",
+  dtl: "dtl",
+  dfi: "dfi",
+  hl7: "message", x12: "message",
+  lut: "lookup",
+  json: "json",
+  md: "markdown",
+  txt: "text", log: "text",
+  png: "image", jpg: "image", jpeg: "image", gif: "image", svg: "image", ico: "image",
+  gbl: "global",
+  pkg: "package",
 };
+
+const KIND_ICONS: Record<FileKind, IconComponent> = {
+  class: Braces,
+  routine: Cog,
+  intermediate: Cpu,
+  include: Hash,
+  basic: ScrollText,
+  web: Globe,
+  script: FileCode,
+  style: Palette,
+  xml: Code,
+  bpl: Workflow,
+  dtl: ArrowLeftRight,
+  dfi: LayoutDashboard,
+  message: MessageSquare,
+  lookup: Table,
+  json: FileJson,
+  markdown: FileText,
+  text: FileText,
+  image: Image,
+  global: Database,
+  package: Package,
+  file: File,
+};
+
+/** Kind of a document by its extension (default: generic "file"). */
+export function fileKindFor(name: string): FileKind {
+  const dot = name.lastIndexOf(".");
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+  return KIND_BY_EXT[ext] ?? "file";
+}
 
 /** Icon component for a document by its extension (default: generic file). */
 export function fileIconFor(name: string): IconComponent {
-  const dot = name.lastIndexOf(".");
-  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return FILE_ICONS[ext] ?? File;
+  return KIND_ICONS[fileKindFor(name)];
 }
 
 /** Icon component for a folder row. */

@@ -11,7 +11,7 @@ import {
 import type { TreeFolder, TreeNode } from "../utils/documentTree";
 import { canReparent } from "../utils/documentTree";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Icon, fileIconFor, folderIconFor } from "./Icon";
+import { Icon, fileIconFor, fileKindFor, folderIconFor } from "./Icon";
 
 interface FileExplorerProps {
   nodes: TreeNode[];
@@ -375,7 +375,9 @@ const FileTreeRow = memo(function FileTreeRow({
         {...dragHandlers}
       >
         {guides}
-        <span className="file-tree-icon"><Icon icon={fileIconFor(node.name)} /></span>
+        <span className="file-tree-icon" data-kind={fileKindFor(node.name)}>
+          <Icon icon={fileIconFor(node.name)} />
+        </span>
         {editing ? (
           <RenameInput
             initialValue={node.name}
@@ -402,7 +404,9 @@ const FileTreeRow = memo(function FileTreeRow({
     >
       {guides}
       <span className="file-tree-chevron"><Icon icon={expanded ? ChevronDown : ChevronRight} size={12} /></span>
-      <span className="file-tree-icon"><Icon icon={folderIconFor(expanded)} /></span>
+      <span className="file-tree-icon" data-kind="folder">
+        <Icon icon={folderIconFor(expanded)} />
+      </span>
       {editing ? (
         <RenameInput
           initialValue={node.name}
