@@ -59,7 +59,7 @@ cada fase.
 - [x] **T1.4 Explorador: teclado, ARIA, revelar.** ↑/↓, ←/→ (recolher/expandir/ir ao pai),
   Enter, Home/End, digitar para pular; `role="tree"`/`treeitem`/`aria-expanded`/`aria-selected`.
   Destacar o arquivo da aba ativa e comando "Revelar no explorador" (expande e rola até ele).
-- [ ] **T1.5 Abas.** Menu de contexto (Fechar, Fechar outras, Fechar à direita, Fechar todas,
+- [x] **T1.5 Abas.** Menu de contexto (Fechar, Fechar outras, Fechar à direita, Fechar todas,
   Copiar nome, Revelar no explorador); arrastar para reordenar; Ctrl+W fecha; Ctrl+Tab /
   Ctrl+Shift+Tab alternam. Fechar várias respeita o fluxo de "alterações não salvas".
 

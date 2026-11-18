@@ -406,6 +406,18 @@ button.update-pill-ready:hover {
   background: var(--bg-tab-active);
 }
 
+.tab.dragging {
+  opacity: 0.5;
+}
+
+.tab.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.tab.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
 .tab-close {
   border: none;
   background: none;
@@ -850,6 +862,12 @@ button.update-pill-ready:hover {
 
 .context-menu li:hover {
   background: var(--bg-menu-selection);
+}
+
+.context-menu li.disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
 }
 
 .modal-overlay {

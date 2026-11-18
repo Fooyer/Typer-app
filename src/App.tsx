@@ -31,6 +31,7 @@ import { matchesAnyGlob } from "./utils/glob";
 import { mapWithConcurrency } from "./utils/concurrency";
 import { classSourceToExportXml } from "./utils/classXmlExport";
 import { downloadTextFile } from "./utils/download";
+import { cycleTabId, moveItem, nextActiveAfterClose, tabIdsToClose, type CloseScope } from "./utils/tabOps";
 import {
   createSessionSaver,
   loadSession,
@@ -113,6 +114,12 @@ function App() {
   const [activeTabId, setActiveTabId] = useState<string | null>("tab-welcome");
   const [pendingCloseId, setPendingCloseId] = useState<string | null>(null);
   const [pendingWindowClose, setPendingWindowClose] = useState(false);
+  // Bulk close (others/right/all) waiting for confirmation because some tabs have unsaved changes.
+  const [pendingBulkCloseIds, setPendingBulkCloseIds] = useState<string[] | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
+  const tabMenuRef = useRef<HTMLUListElement | null>(null);
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [tabDrop, setTabDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<Record<string, Diagnostic[]>>({});
   const [panelOpen, setPanelOpen] = useState(initialSession.sidebarOpen);
@@ -1189,6 +1196,42 @@ function App() {
     removeTab(tabId);
   }
 
+  function removeTabs(ids: string[]) {
+    if (ids.length === 0) return;
+    const closed = new Set(ids);
+    setActiveTabId(nextActiveAfterClose(tabsRef.current, ids, activeTabId));
+    setTabs((prev) => prev.filter((tab) => !closed.has(tab.id)));
+    setDiagnostics((prev) => {
+      const next = Object.fromEntries(Object.entries(prev).filter(([id]) => !closed.has(id)));
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }
+
+  /** Closes several tabs; asks once when any of them has unsaved changes. */
+  function closeTabs(scope: CloseScope, targetId: string) {
+    const ids = tabIdsToClose(tabsRef.current, targetId, scope);
+    if (ids.length === 0) return;
+    const closing = new Set(ids);
+    if (tabsRef.current.some((tab) => closing.has(tab.id) && isDirty(tab))) {
+      setPendingBulkCloseIds(ids);
+      return;
+    }
+    removeTabs(ids);
+  }
+
+  function handleTabDrop(targetId: string, after: boolean) {
+    const current = tabsRef.current;
+    const from = current.findIndex((t) => t.id === dragTabId);
+    const target = current.findIndex((t) => t.id === targetId);
+    setDragTabId(null);
+    setTabDrop(null);
+    if (from < 0 || target < 0) return;
+    const insertAt = target + (after ? 1 : 0);
+    const to = insertAt > from ? insertAt - 1 : insertAt;
+    if (to === from) return;
+    setTabs((prev) => moveItem(prev, from, to));
+  }
+
   async function saveAndCompile() {
     const tab = activeTab;
     if (!tab || !tab.connectionId || !tab.namespace || !tab.docName) return;
@@ -1356,6 +1399,17 @@ function App() {
         event.preventDefault();
         saveActiveTab();
       }
+      // Tab shortcuts live here until the Phase 2 command registry exists. The listener runs in the
+      // capture phase so Monaco cannot swallow Ctrl+W / Ctrl+Tab.
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "w") {
+        event.preventDefault();
+        if (activeTabId) closeTab(activeTabId);
+      }
+      if (event.ctrlKey && event.key === "Tab") {
+        event.preventDefault();
+        const nextId = cycleTabId(tabsRef.current, activeTabId, event.shiftKey ? -1 : 1);
+        if (nextId) setActiveTabId(nextId);
+      }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         openFindInFiles();
@@ -1365,10 +1419,40 @@ function App() {
         setQuickOpenOpen(true);
       }
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, activeTabId]);
+
+  // Tab context menu: closes on outside click / Escape / resize, and is clamped to the viewport.
+  useEffect(() => {
+    if (!tabMenu) return;
+    const close = () => setTabMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    const onDown = (event: MouseEvent) => {
+      if (!tabMenuRef.current?.contains(event.target as Node)) close();
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [tabMenu]);
+
+  useLayoutEffect(() => {
+    const el = tabMenuRef.current;
+    if (!tabMenu || !el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(tabMenu.x, window.innerWidth - rect.width - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(tabMenu.y, window.innerHeight - rect.height - 4))}px`;
+  }, [tabMenu]);
 
   useEffect(() => {
     setClassReferenceOpener((className, methodName) => void openClassByName(className, methodName));
@@ -1712,7 +1796,43 @@ function App() {
               {tabs.map((tab) => (
                 <div
                   key={tab.id}
-                  className={`tab${tab.id === activeTabId ? " active" : ""}`}
+                  className={`tab${tab.id === activeTabId ? " active" : ""}${
+                    dragTabId === tab.id ? " dragging" : ""
+                  }${tabDrop?.id === tab.id ? (tabDrop.after ? " drop-after" : " drop-before") : ""}`}
+                  draggable
+                  onDragStart={(event) => {
+                    if ((event.target as HTMLElement).closest(".tab-close")) {
+                      event.preventDefault();
+                      return;
+                    }
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", tab.id);
+                    setDragTabId(tab.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (!dragTabId) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const after = event.clientX > rect.left + rect.width / 2;
+                    setTabDrop((prev) =>
+                      prev?.id === tab.id && prev.after === after ? prev : { id: tab.id, after },
+                    );
+                  }}
+                  onDrop={(event) => {
+                    if (!dragTabId) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    handleTabDrop(tab.id, event.clientX > rect.left + rect.width / 2);
+                  }}
+                  onDragEnd={() => {
+                    setDragTabId(null);
+                    setTabDrop(null);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setTabMenu({ x: event.clientX, y: event.clientY, tabId: tab.id });
+                  }}
                   onClick={() => setActiveTabId(tab.id)}
                   onMouseDown={(event) => {
                     if (event.button === 1) event.preventDefault();
@@ -1921,6 +2041,72 @@ function App() {
           </div>
         </div>
       )}
+
+      {pendingBulkCloseIds && (
+        <div className="modal-overlay" onClick={() => setPendingBulkCloseIds(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <h4>Fechar sem salvar?</h4>
+            <p>
+              {tabs.filter((tab) => pendingBulkCloseIds.includes(tab.id) && isDirty(tab)).length}{" "}
+              aba(s) com alterações não salvas serão fechadas. Fechar mesmo assim descarta essas
+              alterações.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  removeTabs(pendingBulkCloseIds);
+                  setPendingBulkCloseIds(null);
+                }}
+              >
+                Fechar sem salvar
+              </button>
+              <button type="button" onClick={() => setPendingBulkCloseIds(null)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tabMenu &&
+        (() => {
+          const menuTab = tabs.find((t) => t.id === tabMenu.tabId);
+          if (!menuTab) return null;
+          const canReveal = menuTab.kind === "code" && !!menuTab.connectionId && !!menuTab.docName;
+          const run = (action: () => void) => () => {
+            setTabMenu(null);
+            action();
+          };
+          return (
+            <ul
+              ref={tabMenuRef}
+              className="context-menu"
+              style={{ left: tabMenu.x, top: tabMenu.y }}
+              onContextMenu={(event) => event.preventDefault()}
+            >
+              <li onClick={run(() => closeTab(menuTab.id))}>Fechar</li>
+              <li onClick={run(() => closeTabs("others", menuTab.id))}>Fechar outras</li>
+              <li onClick={run(() => closeTabs("right", menuTab.id))}>Fechar à direita</li>
+              <li onClick={run(() => closeTabs("all", menuTab.id))}>Fechar todas</li>
+              <li
+                onClick={run(() => {
+                  void navigator.clipboard
+                    .writeText(menuTab.docName ?? menuTab.title)
+                    .catch(() => appendLog("Não foi possível copiar o nome da aba.", "warn"));
+                })}
+              >
+                Copiar nome
+              </li>
+              <li
+                className={canReveal ? undefined : "disabled"}
+                onClick={canReveal ? run(() => revealTabInExplorer(menuTab.id)) : undefined}
+              >
+                Revelar no explorador
+              </li>
+            </ul>
+          );
+        })()}
 
       {pendingWindowClose && (
         <div className="modal-overlay" onClick={() => setPendingWindowClose(false)}>
