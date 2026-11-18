@@ -31,6 +31,12 @@ import { matchesAnyGlob } from "./utils/glob";
 import { mapWithConcurrency } from "./utils/concurrency";
 import { classSourceToExportXml } from "./utils/classXmlExport";
 import { downloadTextFile } from "./utils/download";
+import {
+  createSessionSaver,
+  loadSession,
+  type SessionState,
+  type SessionTab,
+} from "./utils/session";
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
 import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
 import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
@@ -42,6 +48,7 @@ import type { StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/typ
 // Read once at module load (before App() ever mounts) so a persisted custom theme is registered
 // into themes/registry.ts's in-memory theme list before the component's first render asks for it.
 const storedThemePreference = loadThemePreference();
+const initialSession = loadSession();
 if (
   storedThemePreference?.custom &&
   storedThemePreference.custom.id === storedThemePreference.themeId
@@ -108,11 +115,11 @@ function App() {
   const [pendingWindowClose, setPendingWindowClose] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<Record<string, Diagnostic[]>>({});
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [outputOpen, setOutputOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(initialSession.sidebarOpen);
+  const [outputOpen, setOutputOpen] = useState(initialSession.outputOpen);
   const [outputResizing, setOutputResizing] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(280);
-  const [outputHeight, setOutputHeight] = useState(200);
+  const [sidebarWidth, setSidebarWidth] = useState(initialSession.sidebarWidth);
+  const [outputHeight, setOutputHeight] = useState(initialSession.outputHeight);
   const [logLines, setLogLines] = useState<LogLine[]>([]);
   const [themes, setThemes] = useState<AppTheme[]>(() => getAllThemes());
   const [themeId, setThemeId] = useState(() =>
@@ -143,6 +150,12 @@ function App() {
   // Read by the window-close listener below, which is registered once on mount — a ref keeps it
   // seeing the current tabs instead of whatever `tabs` was when the listener was first attached.
   const tabsRef = useRef<Tab[]>(tabs);
+  // False until the startup restore of the previous session has finished. The save effect below
+  // stays off until then, otherwise the initial (Welcome-only) tab list would overwrite the stored
+  // session before it was read back.
+  const [sessionReady, setSessionReady] = useState(false);
+  const restoreStartedRef = useRef(false);
+  const sessionSaverRef = useRef(createSessionSaver(400));
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   tabsRef.current = tabs;
@@ -159,6 +172,75 @@ function App() {
   function appendLog(message: string, level: LogLevel = "info") {
     const time = new Date().toLocaleTimeString();
     setLogLines((lines) => [...lines, { id: nextLogId.current++, time, level, message }]);
+  }
+
+  /** Re-opens the tabs of the previous session. Documents are refetched from the server (unsaved
+   * content is deliberately not restored). A tab that fails is logged and skipped; the others are
+   * unaffected. Order and the active tab are preserved when they were restored. */
+  async function restoreSession() {
+    const saved = initialSession;
+    const activeKey = saved.activeIndex;
+    const results = await Promise.all(
+      saved.tabs.map(async (entry, index): Promise<{ tab: Tab; index: number } | null> => {
+        try {
+          if (entry.kind === "sql") {
+            const id = `sql-${nextTabId.current++}`;
+            return {
+              index,
+              tab: { id, kind: "sql", title: "Consulta SQL", content: entry.query, savedContent: entry.query },
+            };
+          }
+          if (entry.kind === "spec") {
+            const content = await window.electronAPI.specs.read(entry.path);
+            const id = `spec-${nextTabId.current++}`;
+            const name = entry.path.split(/[/\\]/).pop() ?? entry.path;
+            return {
+              index,
+              tab: { id, kind: "spec", title: name, content, savedContent: content, specPath: entry.path },
+            };
+          }
+          const doc = await window.electronAPI.atelier.getDocument(
+            entry.connectionId,
+            entry.namespace,
+            entry.docName,
+          );
+          const content = doc.content.join("\n");
+          const id = `doc-${nextTabId.current++}`;
+          return {
+            index,
+            tab: {
+              id,
+              kind: "code",
+              title: entry.docName,
+              content,
+              savedContent: content,
+              connectionId: entry.connectionId,
+              namespace: entry.namespace,
+              docName: entry.docName,
+            },
+          };
+        } catch (error) {
+          const what = entry.kind === "code" ? entry.docName : entry.kind === "spec" ? entry.path : "SQL";
+          appendLog(
+            `Sessão: não foi possível restaurar "${what}": ${(error as Error).message}`,
+            "warn",
+          );
+          return null;
+        }
+      }),
+    );
+    const restored = results.filter((r): r is { tab: Tab; index: number } => r !== null);
+    if (restored.length > 0) {
+      const restoredTabs = restored.map((r) => r.tab);
+      const activeRestored = restored.find((r) => r.index === activeKey)?.tab ?? restoredTabs[restoredTabs.length - 1];
+      setTabs((prev) => [...restoredTabs, ...prev.filter((t) => t.id !== "tab-welcome")]);
+      // Only take over the selection if the user hasn't navigated away from the Welcome tab meanwhile.
+      setActiveTabId((current) => (current === "tab-welcome" ? activeRestored.id : current));
+      for (const { tab } of restored) {
+        if (tab.kind === "code" && tab.connectionId && tab.namespace && tab.docName)
+          applyReadOnlyStatus(tab.id, tab.connectionId, tab.namespace, tab.docName);
+      }
+    }
   }
 
   function selectTheme(id: string) {
@@ -1188,6 +1270,61 @@ function App() {
     window.addEventListener("mouseup", onUp);
   }
 
+  // Restore the previous session once, on startup. Layout was already applied through the lazy
+  // initial state above; only the tabs need async work. The ref guards against StrictMode's double
+  // effect invocation (which would otherwise fetch every document twice). Restoring does not wait
+  // for the sidebar's connection list: documents are fetched by connectionId straight from the
+  // main process, and a missing connection simply fails that one tab with a logged warning.
+  useEffect(() => {
+    if (restoreStartedRef.current) return;
+    restoreStartedRef.current = true;
+    if (!hasElectronAPI) return; // outside Tauri: nothing to restore, and never save (see below)
+    restoreSession()
+      .catch((error) => appendLog(`Sessão: falha ao restaurar: ${(error as Error).message}`, "warn"))
+      .finally(() => setSessionReady(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist layout + open tabs (references only), debounced so a splitter drag doesn't write on
+  // every pixel. Gated on `sessionReady` so the initial Welcome-only state can't overwrite the
+  // stored session before the restore above has run.
+  useEffect(() => {
+    if (!sessionReady) return;
+    const descriptors: SessionTab[] = [];
+    let activeIndex: number | null = null;
+    for (const tab of tabs) {
+      let descriptor: SessionTab | null = null;
+      if (tab.kind === "code" && tab.connectionId && tab.namespace && tab.docName)
+        descriptor = { kind: "code", connectionId: tab.connectionId, namespace: tab.namespace, docName: tab.docName };
+      else if (tab.kind === "spec" && tab.specPath) descriptor = { kind: "spec", path: tab.specPath };
+      else if (tab.kind === "sql") descriptor = { kind: "sql", query: tab.content };
+      // welcome, api and agent tabs are not persisted.
+      if (!descriptor) continue;
+      if (tab.id === activeTabId) activeIndex = descriptors.length;
+      descriptors.push(descriptor);
+    }
+    const state: SessionState = {
+      version: 1,
+      sidebarWidth,
+      sidebarOpen: panelOpen,
+      outputHeight,
+      outputOpen,
+      tabs: descriptors,
+      activeIndex,
+    };
+    sessionSaverRef.current.schedule(state);
+  }, [sessionReady, tabs, activeTabId, sidebarWidth, panelOpen, outputHeight, outputOpen]);
+
+  // Flush a pending debounced save when the window goes away.
+  useEffect(() => {
+    const saver = sessionSaverRef.current;
+    window.addEventListener("beforeunload", saver.flush);
+    return () => {
+      window.removeEventListener("beforeunload", saver.flush);
+      saver.flush();
+    };
+  }, []);
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -1630,7 +1767,17 @@ function App() {
                   className="editor-surface"
                   style={{ display: tab.id === activeTabId ? "block" : "none" }}
                 >
-                  <SqlRunner onLog={appendLog} />
+                  <SqlRunner
+                    onLog={appendLog}
+                    initialSql={tab.content || undefined}
+                    onSqlChange={(sql) =>
+                      setTabs((prev) =>
+                        prev.map((t) =>
+                          t.id === tab.id && t.content !== sql ? { ...t, content: sql, savedContent: sql } : t,
+                        ),
+                      )
+                    }
+                  />
                 </div>
               ))}
             {tabs

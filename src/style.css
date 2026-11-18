@@ -3705,6 +3705,10 @@ button.update-pill-ready:hover {
   color: var(--color-success);
 }
 
+.output-line-warn {
+  color: var(--color-warning, #e5a93d);
+}
+
 .output-panel-tabs {
   display: flex;
   gap: 2px;

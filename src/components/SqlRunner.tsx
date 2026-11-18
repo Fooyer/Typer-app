@@ -6,6 +6,10 @@ import type { LogLevel } from "./OutputPanel";
 
 interface SqlRunnerProps {
   onLog: (message: string, level?: LogLevel) => void;
+  /** Query to start with (e.g. restored from the saved session); defaults to a sample query. */
+  initialSql?: string;
+  /** Called whenever the query text changes, so the owner can persist it. */
+  onSqlChange?: (sql: string) => void;
 }
 
 const DEFAULT_SQL = "SELECT TOP 10 * FROM %Dictionary.ClassDefinition";
@@ -15,12 +19,12 @@ type SortDirection = "asc" | "desc";
 /** SQL tab: pick a connection+namespace, type a query (Ctrl+Enter runs it) and browse the result
  *  grid. Columns are click-to-sort as a small usability net for result sets with many rows, and the
  *  status bar reports row/column counts and how long the query took. */
-function SqlRunner({ onLog }: SqlRunnerProps) {
+function SqlRunner({ onLog, initialSql, onSqlChange }: SqlRunnerProps) {
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [connectionId, setConnectionId] = useState("");
   const [namespaces, setNamespaces] = useState<string[]>([]);
   const [namespace, setNamespace] = useState("");
-  const [sql, setSql] = useState(DEFAULT_SQL);
+  const [sql, setSql] = useState(initialSql ?? DEFAULT_SQL);
   const [result, setResult] = useState<AtelierQueryResult | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +33,11 @@ function SqlRunner({ onLog }: SqlRunnerProps) {
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
   const hasElectronAPI = typeof window.electronAPI !== "undefined";
+
+  useEffect(() => {
+    onSqlChange?.(sql);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sql]);
 
   useEffect(() => {
     if (!hasElectronAPI) return;

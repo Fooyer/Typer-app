@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import SearchPanel, { type SearchMatch } from "./SearchPanel";
 
-export type LogLevel = "info" | "success" | "error";
+export type LogLevel = "info" | "success" | "warn" | "error";
 export type OutputTab = "log" | "search";
 
 export interface LogLine {
