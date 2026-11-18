@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { Activity, Bot, Braces, FilePlus, Pencil, PlugZap, Server, Trash2, Upload, X } from "lucide-react";
+import { Activity, Bot, Braces, Copy, FilePlus, Pencil, PlugZap, Server, Trash2, Upload, X } from "lucide-react";
 import { Icon } from "./Icon";
 import type { ConnectionProfile, AtelierDocNameEntry } from "../platform/types";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../utils/documentTree";
 import { isNoiseDocument } from "../utils/documentFilters";
 import { matchesGlob } from "../utils/glob";
+import { parseServerUrl } from "../utils/serverUrl";
 import { classSourceToExportXml, combineExportXml } from "../utils/classXmlExport";
 import { mapWithConcurrency } from "../utils/concurrency";
 import { setKnownClasses } from "../monaco/classIndex";
@@ -121,6 +122,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     const [exportDialogOpen, setExportDialogOpen] = useState(false);
     const [exportInitial, setExportInitial] = useState<string[]>([]);
     const [exportSession, setExportSession] = useState(0);
+    const [formTest, setFormTest] = useState<
+      { state: "testing" } | { state: "ok" | "error"; message: string } | null
+    >(null);
     const [connectingTo, setConnectingTo] = useState<string | null>(null);
     const fileExplorerRef = useRef<FileExplorerHandle>(null);
     const [confirmRequest, setConfirmRequest] = useState<{
@@ -178,6 +182,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       const { password, ...profile } = form;
       await window.electronAPI.connections.save(profile, password || undefined);
       setForm(EMPTY_FORM);
+      setFormTest(null);
       setFormOpen(false);
       await refreshConnections();
       onLog(`Conexão "${profile.name || profile.host}" salva.`, "success");
@@ -206,12 +211,52 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
 
     function editConnection(connection: ConnectionProfile) {
       setForm({ ...connection, pathPrefix: connection.pathPrefix ?? "", password: "" });
+      setFormTest(null);
       setFormOpen(true);
     }
 
     function newConnection() {
       setForm(EMPTY_FORM);
+      setFormTest(null);
       setFormOpen(true);
+    }
+
+    /** Opens the form pre-filled with a copy of the connection (no id, so saving creates a new one).
+     * The password lives in the OS keychain and isn't readable here, so it must be typed again. */
+    function duplicateConnection(connection: ConnectionProfile) {
+      setForm({
+        ...connection,
+        id: undefined,
+        name: `${connection.name || connection.host} (cópia)`,
+        pathPrefix: connection.pathPrefix ?? "",
+        password: "",
+      });
+      setFormTest(null);
+      setFormOpen(true);
+    }
+
+    /** The backend only tests saved connections (by id), so this saves the form's current values
+     * first, then tests. A new connection gets its id here, so a later "Salvar" updates it instead of
+     * creating a duplicate. */
+    async function testFormConnection() {
+      setFormTest({ state: "testing" });
+      try {
+        const { password, ...profile } = form;
+        const saved = await window.electronAPI.connections.save(profile, password || undefined);
+        setForm((current) => ({ ...current, id: saved.id, password: "" }));
+        await refreshConnections();
+        const info = await window.electronAPI.atelier.test(saved.id);
+        setFormTest({ state: "ok", message: `Conexão OK: servidor ${info.version} (API v${info.api})` });
+      } catch (error) {
+        setFormTest({ state: "error", message: (error as Error).message });
+      }
+    }
+
+    function handleHostPaste(event: React.ClipboardEvent<HTMLInputElement>) {
+      const parsed = parseServerUrl(event.clipboardData.getData("text"));
+      if (!parsed) return;
+      event.preventDefault();
+      setForm((current) => ({ ...current, ...parsed }));
     }
 
     async function testConnection(id: string) {
@@ -687,6 +732,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 >
                   <Icon icon={Activity} />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => duplicateConnection(connection)}
+                  title="Duplicar"
+                  aria-label="Duplicar"
+                >
+                  <Icon icon={Copy} />
+                </button>
                 <button type="button" onClick={() => editConnection(connection)} title="Editar" aria-label="Editar">
                   <Icon icon={Pencil} />
                 </button>
@@ -721,6 +774,8 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 Host
                 <input
                   value={form.host}
+                  placeholder="host ou cole uma URL (https://host:porta/prefixo)"
+                  onPaste={handleHostPaste}
                   onChange={(event) => setForm({ ...form, host: event.target.value })}
                 />
               </label>
@@ -739,6 +794,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   onChange={(event) => setForm({ ...form, https: event.target.checked })}
                 />
                 HTTPS
+              </label>
+              <label>
+                Prefixo do caminho
+                <input
+                  value={form.pathPrefix}
+                  placeholder="/prefixo (opcional)"
+                  onChange={(event) => setForm({ ...form, pathPrefix: event.target.value })}
+                />
               </label>
               <label>
                 Namespace padrão
@@ -763,7 +826,19 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   onChange={(event) => setForm({ ...form, password: event.target.value })}
                 />
               </label>
+              {formTest && (
+                <div className={`connection-test-result ${formTest.state}`} role="status">
+                  {formTest.state === "testing" ? "Testando…" : formTest.message}
+                </div>
+              )}
               <div className="modal-actions">
+                <button
+                  type="button"
+                  onClick={testFormConnection}
+                  disabled={formTest?.state === "testing" || !form.host.trim()}
+                >
+                  {formTest?.state === "testing" ? "Testando…" : "Testar"}
+                </button>
                 <button type="button" onClick={saveConnection}>
                   Salvar
                 </button>

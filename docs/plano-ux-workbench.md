@@ -44,7 +44,7 @@ cada fase.
 
 ## Fase 1: ganhos rápidos
 
-- [ ] **T1.1 Formulário de conexão.** Campo `pathPrefix` (hoje existe no tipo mas não no form);
+- [x] **T1.1 Formulário de conexão.** Campo `pathPrefix` (hoje existe no tipo mas não no form);
   botão "Testar" dentro do modal (antes de salvar); ação "Duplicar" na lista; colar URL
   (`https://host:port/prefix`) preenche host/porta/https/prefixo (`utils/serverUrl.ts`, testado).
 - [ ] **T1.2 Layout e sessão.** `utils/session.ts` (testado): salvar largura da sidebar, altura e

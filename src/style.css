@@ -4094,3 +4094,17 @@ button.update-pill-ready:hover {
 .file-tree-icon[data-kind="global"] { color: var(--icon-global); }
 .file-tree-icon[data-kind="package"] { color: var(--icon-package); }
 .file-tree-icon[data-kind="file"] { color: var(--icon-file); }
+
+.connection-test-result {
+  margin-top: 8px;
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.connection-test-result.ok {
+  color: var(--color-success);
+}
+
+.connection-test-result.error {
+  color: var(--color-error);
+}
