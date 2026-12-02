@@ -9,6 +9,7 @@ export interface MenuItem {
   disabled?: boolean;
   shortcut?: string;
   submenu?: MenuItem[];
+  separator?: boolean;
 }
 
 export interface MenuDef {

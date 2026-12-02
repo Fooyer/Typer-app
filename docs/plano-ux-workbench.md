@@ -75,7 +75,7 @@ cada fase.
 
   Dividida em 4 commits (ordem obrigatória; cada um deixa o app funcionando):
 
-  - [ ] **T2.1a Núcleo puro (só utils + testes).**
+  - [x] **T2.1a Núcleo puro (só utils + testes).**
     `utils/fuzzy.ts`: `fuzzyScore(query, text)` → `{ score, matches: number[] } | null`
     (subsequência sem diferenciar maiúsculas; bônus para início de palavra e letras seguidas;
     `matches` alimenta o destaque). `utils/keybinding.ts`: `normalizeShortcut("ctrl+shift+p")` →
