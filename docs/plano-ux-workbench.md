@@ -190,7 +190,7 @@ cada fase.
 - [x] **T4.1 Comparar entre raízes.** "Comparar com…" no explorador e na aba: escolhe outra raiz,
   busca o mesmo documento e abre aba de diff (Monaco DiffEditor). Documento inexistente na outra
   raiz → mensagem clara.
-- [ ] **T4.2 Importar XML.** Arquivo → Importar XML…: seleciona arquivos `.xml`, converte via
+- [x] **T4.2 Importar XML.** Arquivo → Importar XML…: seleciona arquivos `.xml`, converte via
   `POST /api/atelier/v7/{ns}/cvt/xml/doc` usando o `callRoute` existente (exige API ≥ 7; abaixo
   disso, mensagem explicando). Mostra a lista de documentos, confirma, salva e compila.
 - [ ] **T4.3 Inspector de classe.** Painel lateral da aba `.cls`: lista parâmetros, propriedades,

@@ -44,6 +44,7 @@ import { nextSidebarState, type ActivityView } from "./utils/activityView";
 import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import RootPickerModal from "./components/RootPickerModal";
+import ImportXmlModal, { type ImportXmlFile } from "./components/ImportXmlModal";
 import { decideTargetRoot } from "./utils/targetRoot";
 import DiffEditorView from "./components/DiffEditorView";
 import {
@@ -235,6 +236,13 @@ function App() {
   const [searchRootCount, setSearchRootCount] = useState(1);
   const searchTokenRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const xmlInputRef = useRef<HTMLInputElement>(null);
+  const xmlTargetRef = useRef<{ connectionId: string; namespace: string } | null>(null);
+  const [importXml, setImportXml] = useState<{
+    connectionId: string;
+    namespace: string;
+    files: ImportXmlFile[];
+  } | null>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const connectionsPanelRef = useRef<ConnectionsPanelHandle>(null);
   const nextLogId = useRef(1);
@@ -1604,6 +1612,47 @@ function App() {
     setTabs((prev) => moveItem(prev, from, to));
   }
 
+  /** "Importar XML…": resolves the target root, applies read-only / prod guards, then opens the file picker. */
+  async function startImportXml() {
+    const target = await pickTargetRoot("importar XML");
+    if (target === undefined) return;
+    if (target === null) {
+      await showAlert("Nenhuma raiz disponível para importar XML. Abra uma conexão primeiro.");
+      return;
+    }
+    const { connectionId, namespace } = target;
+    const ro = effectiveReadOnly({ connectionId, namespace }, scopeRoots);
+    if (ro.readOnly) {
+      await showAlert(`Não é possível importar XML em ${namespace}: ${ro.reason ?? "raiz somente leitura."}`);
+      return;
+    }
+    if (shouldConfirmProd(getConnectionMeta(connectionId), connectionId, prodSkips)) {
+      const answer = await confirmDialog({
+        title: "Importar XML em PRODUÇÃO?",
+        details: [scopeLabelOf(connectionId, namespace), "Documentos existentes serão sobrescritos e compilados."],
+        confirmLabel: "Continuar",
+        allowSkip: true,
+      });
+      if (!answer.confirmed) return;
+      if (answer.skipSession) prodSkips.skip(connectionId);
+    }
+    xmlTargetRef.current = target;
+    xmlInputRef.current?.click();
+  }
+
+  async function handleXmlFilesPicked(list: FileList | null) {
+    const target = xmlTargetRef.current;
+    xmlTargetRef.current = null;
+    if (!target || !list || list.length === 0) return;
+    try {
+      const files: ImportXmlFile[] = [];
+      for (const file of Array.from(list)) files.push({ name: file.name, text: await file.text() });
+      setImportXml({ ...target, files });
+    } catch (error) {
+      await showAlert(`Falha ao ler o arquivo XML: ${(error as Error).message}`);
+    }
+  }
+
   async function saveAndCompile() {
     const tab = activeTab;
     if (!tab || !tab.connectionId || !tab.namespace || !tab.docName) return;
@@ -2013,6 +2062,12 @@ function App() {
       run: openApiTesterForActiveTab,
     },
     {
+      id: "file.importXml",
+      title: "Importar XML…",
+      category: "Arquivo",
+      run: () => void startImportXml(),
+    },
+    {
       id: "file.importTheme",
       title: "Importar Tema…",
       category: "Arquivo",
@@ -2208,6 +2263,7 @@ function App() {
         "file.save",
         "-",
         "file.exportXml",
+        "file.importXml",
         "file.apiTester",
         "-",
         "workspace.manage",
@@ -2326,6 +2382,18 @@ function App() {
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void importThemeFile(file);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={xmlInputRef}
+          type="file"
+          accept=".xml,application/xml,text/xml"
+          multiple
+          hidden
+          onChange={(event) => {
+            const list = event.target.files;
+            void handleXmlFilesPicked(list);
             event.target.value = "";
           }}
         />
@@ -2869,6 +2937,20 @@ function App() {
           commands={commands}
           initialQuery={paletteInitialQuery}
           onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {importXml && (
+        <ImportXmlModal
+          connectionId={importXml.connectionId}
+          namespace={importXml.namespace}
+          rootLabel={scopeLabelOf(importXml.connectionId, importXml.namespace)}
+          files={importXml.files}
+          appendLog={appendLog}
+          onImported={() =>
+            connectionsPanelRef.current?.refreshDocuments(importXml.connectionId, importXml.namespace)
+          }
+          onClose={() => setImportXml(null)}
         />
       )}
 
