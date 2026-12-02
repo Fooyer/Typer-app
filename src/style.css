@@ -4528,3 +4528,93 @@ button.status-update {
   align-items: center;
   gap: 8px;
 }
+
+/* Multi-root explorer: one collapsible section per root of the active workspace. The scroll lives
+   in each root's own tree (FileExplorer's virtualized viewport), so a root body has a bounded
+   height; with a single root it simply fills the space like the old single explorer did. */
+.explorer-roots {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.explorer-root {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  border-left: 2px solid transparent;
+}
+
+.explorer-root.active {
+  border-left-color: var(--accent);
+}
+
+.explorer-roots > .explorer-root.open {
+  flex: 1 1 0;
+  min-height: 160px;
+}
+
+.explorer-roots > .explorer-root.open:only-child {
+  min-height: 0;
+}
+
+.explorer-root-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-sidebar);
+  opacity: 0.8;
+}
+
+.explorer-root.active > .explorer-root-header {
+  opacity: 1;
+  background: var(--bg-hover);
+}
+
+.explorer-root-header:hover {
+  background: var(--bg-hover);
+}
+
+.explorer-root-header.missing {
+  opacity: 0.5;
+  font-style: italic;
+}
+
+.explorer-root-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-root-status {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.explorer-root-status.error {
+  color: var(--text-error, #e5534b);
+  opacity: 1;
+}
+
+.explorer-root-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.explorer-root-body[hidden] {
+  display: none;
+}
+

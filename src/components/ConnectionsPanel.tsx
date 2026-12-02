@@ -1,5 +1,16 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Activity, Braces, Copy, FilePlus, Pencil, Server, Upload, X } from "lucide-react";
+import {
+  Activity,
+  Braces,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FilePlus,
+  Pencil,
+  Server,
+  Upload,
+  X,
+} from "lucide-react";
 import { Icon } from "./Icon";
 import type { ConnectionProfile } from "../platform/types";
 import { parseServerUrl } from "../utils/serverUrl";
@@ -17,6 +28,22 @@ import {
   setConnectionMeta,
   type Environment,
 } from "../utils/connectionMeta";
+import {
+  activeWorkspace,
+  addRoot,
+  getWorkspaces,
+  pruneConnections,
+  updateRoot,
+  updateWorkspaces,
+  useWorkspaces,
+  type WorkspaceRoot,
+} from "../utils/workspaces";
+import {
+  findMatchingRoots,
+  orderForActive,
+  resolveActiveRootId,
+  rootHeaderLabel,
+} from "../utils/explorerRoots";
 import SpecsPanel from "./SpecsPanel";
 import type { LogLevel } from "./OutputPanel";
 
@@ -112,13 +139,20 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     const [specsCollapsed, setSpecsCollapsed] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
-    const [activeId, setActiveId] = useState<string | null>(null);
-    const [namespaces, setNamespaces] = useState<string[]>([]);
-    const [activeNamespace, setActiveNamespace] = useState<string>("");
-    // Connection whose namespace has been resolved by connect(); the RootExplorer is only mounted
-    // from then on, and `rootSession` remounts it on every (re)connect so its list starts empty.
-    const [loadedFor, setLoadedFor] = useState<string | null>(null);
-    const [rootSession, setRootSession] = useState(0);
+    const workspaceState = useWorkspaces();
+    const roots = activeWorkspace(workspaceState).roots;
+    const [requestedActiveRootId, setRequestedActiveRootId] = useState<string | null>(null);
+    const activeRootId = resolveActiveRootId(roots, requestedActiveRootId);
+    const activeRoot = roots.find((r) => r.id === activeRootId) ?? null;
+    // Roots currently expanded, and roots expanded at least once: those stay mounted (hidden when
+    // collapsed) so their documents, tree state and class index survive, while never-opened roots
+    // are not loaded at all.
+    const [openRoots, setOpenRoots] = useState<ReadonlySet<string>>(new Set());
+    const [visitedRoots, setVisitedRoots] = useState<ReadonlySet<string>>(new Set());
+    const [rootStatus, setRootStatus] = useState<
+      Record<string, { loading: boolean; error: string | null }>
+    >({});
+    const [namespacesByConnection, setNamespacesByConnection] = useState<Record<string, string[]>>({});
     const [overlayHost, setOverlayHost] = useState<HTMLElement | null>(null);
     const [filter, setFilter] = useState("");
     const [showSystemFiles, setShowSystemFiles] = useState(false);
@@ -126,24 +160,36 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       { state: "testing" } | { state: "ok" | "error"; message: string } | null
     >(null);
     const [connectingTo, setConnectingTo] = useState<string | null>(null);
-    const rootRef = useRef<RootExplorerHandle>(null);
+    const rootHandles = useRef(new Map<string, RootExplorerHandle>());
+    // Root whose first load ends the "Conectando…" overlay.
+    const pendingConnectRootRef = useRef<string | null>(null);
+    const namespaceRequests = useRef(new Map<string, Promise<string[]>>());
     const [confirmRequest, setConfirmRequest] = useState<{
       message: string;
       confirmLabel?: string;
       onConfirm: () => void;
     } | null>(null);
-    // Read by refreshDocuments below, which is exposed on the imperative handle and so can be called
-    // long after the render that created it — a ref keeps it seeing the current connection/namespace
-    // instead of whatever was active when the handle was first built.
-    const activeConnectionRef = useRef<{ id: string; namespace: string } | null>(null);
+    // The imperative handle is built once and called long after the render that created it, so it
+    // reads the active root through a ref (updated synchronously on activation, and every render)
+    // and the roots through the workspace store, instead of closing over stale values.
+    const activeRootIdRef = useRef<string | null>(null);
+    activeRootIdRef.current = activeRootId;
+    const openRootsRef = useRef(openRoots);
+    openRootsRef.current = openRoots;
 
     const hasElectronAPI = typeof window.electronAPI !== "undefined";
-    activeConnectionRef.current =
-      activeId && activeNamespace ? { id: activeId, namespace: activeNamespace } : null;
 
     useEffect(() => {
       if (!hasElectronAPI) return;
-      window.electronAPI.connections.list().then(setConnections);
+      window.electronAPI.connections.list().then((list) => {
+        setConnections(list);
+        updateWorkspaces((state) =>
+          pruneConnections(
+            state,
+            list.map((c) => c.id),
+          ),
+        );
+      });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -165,12 +211,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     async function performDeleteConnection(id: string) {
       await window.electronAPI.connections.delete(id);
       removeConnectionMeta(id);
-      if (activeId === id) {
-        setActiveId(null);
-        setLoadedFor(null);
-        setNamespaces([]);
-      }
-      await refreshConnections();
+      const remaining = await window.electronAPI.connections.list();
+      setConnections(remaining);
+      updateWorkspaces((state) =>
+        pruneConnections(
+          state,
+          remaining.map((c) => c.id),
+        ),
+      );
     }
 
     function requestDeleteConnection(connection: ConnectionProfile) {
@@ -254,100 +302,301 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       }
     }
 
+    /** The active workspace's roots, read from the store (never stale, unlike a render closure). */
+    function currentRoots(): WorkspaceRoot[] {
+      return activeWorkspace(getWorkspaces()).roots;
+    }
+
+    function currentActiveRoot(): WorkspaceRoot | null {
+      const list = currentRoots();
+      const id = resolveActiveRootId(list, activeRootIdRef.current);
+      return list.find((r) => r.id === id) ?? null;
+    }
+
+    function activeHandle(): RootExplorerHandle | undefined {
+      const root = currentActiveRoot();
+      return root ? rootHandles.current.get(root.id) : undefined;
+    }
+
+    function activateRoot(rootId: string) {
+      activeRootIdRef.current = rootId;
+      setRequestedActiveRootId(rootId);
+    }
+
+    function expandRoot(rootId: string) {
+      setOpenRoots((current) => (current.has(rootId) ? current : new Set(current).add(rootId)));
+      setVisitedRoots((current) => (current.has(rootId) ? current : new Set(current).add(rootId)));
+    }
+
+    function toggleRoot(rootId: string) {
+      if (openRootsRef.current.has(rootId)) {
+        setOpenRoots((current) => {
+          const next = new Set(current);
+          next.delete(rootId);
+          return next;
+        });
+      } else {
+        expandRoot(rootId);
+      }
+    }
+
+    /** Namespaces of a connection, fetched once and cached; concurrent callers share one request. */
+    function ensureNamespaces(connectionId: string): Promise<string[]> {
+      const pending = namespaceRequests.current.get(connectionId);
+      if (pending) return pending;
+      const request = window.electronAPI.atelier
+        .listNamespaces(connectionId)
+        .then((list) => {
+          setNamespacesByConnection((current) => ({ ...current, [connectionId]: list }));
+          return list;
+        })
+        .catch((error) => {
+          // Forget the failure so a later activation can retry; the effect below does not loop.
+          namespaceRequests.current.delete(connectionId);
+          onLog(`Erro ao listar namespaces: ${(error as Error).message}`, "error");
+          return [] as string[];
+        });
+      namespaceRequests.current.set(connectionId, request);
+      return request;
+    }
+
     useImperativeHandle(
       ref,
       () => ({
         refreshDocuments(connectionId: string, namespace: string) {
-          const current = activeConnectionRef.current;
-          if (!current || current.id !== connectionId || current.namespace !== namespace) return;
-          rootRef.current?.refresh();
+          for (const root of findMatchingRoots(currentRoots(), connectionId, namespace)) {
+            rootHandles.current.get(root.id)?.refresh();
+          }
         },
         getActiveContext() {
-          const current = activeConnectionRef.current;
-          return current ? { connectionId: current.id, namespace: current.namespace } : null;
+          const root = currentActiveRoot();
+          return root ? { connectionId: root.connectionId, namespace: root.namespace } : null;
         },
         revealDocument(connectionId: string, namespace: string, docName: string) {
-          const current = activeConnectionRef.current;
-          if (!current || current.id !== connectionId || current.namespace !== namespace) return false;
-          return rootRef.current?.reveal(docName) ?? false;
+          const matches = orderForActive(
+            findMatchingRoots(currentRoots(), connectionId, namespace),
+            activeRootIdRef.current,
+          );
+          for (const root of matches) {
+            const handle = rootHandles.current.get(root.id);
+            if (handle && openRootsRef.current.has(root.id) && handle.reveal(docName)) return true;
+          }
+          // Matching root that is collapsed: expand it, then reveal once it has laid out.
+          const collapsed = matches.find(
+            (root) => rootHandles.current.has(root.id) && !openRootsRef.current.has(root.id),
+          );
+          if (collapsed) {
+            expandRoot(collapsed.id);
+            setTimeout(() => rootHandles.current.get(collapsed.id)?.reveal(docName), 50);
+            return true;
+          }
+          return false;
         },
         changeNamespace(namespace: string) {
-          const current = activeConnectionRef.current;
-          if (!current) return;
           changeNamespace(namespace);
         },
         openExportDialog(initialDocNames: string[]) {
-          rootRef.current?.openExportDialog(initialDocNames);
+          activeHandle()?.openExportDialog(initialDocNames);
         },
       }),
       [],
     );
 
+    // The active root is always expanded (and so loaded) when it becomes active.
     useEffect(() => {
-      const connection = activeId ? connections.find((c) => c.id === activeId) : undefined;
+      if (activeRootId) expandRoot(activeRootId);
+    }, [activeRootId]);
+
+    // The chip and the namespace selector need the active connection's namespaces.
+    const activeConnectionId = activeRoot?.connectionId ?? null;
+    useEffect(() => {
+      if (activeConnectionId && hasElectronAPI) void ensureNamespaces(activeConnectionId);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeConnectionId]);
+
+    const activeNamespace = activeRoot?.namespace ?? "";
+    const activeNamespaces = activeConnectionId ? (namespacesByConnection[activeConnectionId] ?? []) : [];
+
+    useEffect(() => {
+      const connection = activeConnectionId
+        ? connections.find((c) => c.id === activeConnectionId)
+        : undefined;
       onContextChange?.(
         connection && activeNamespace
           ? {
               connectionId: connection.id,
               connectionName: connection.name || `${connection.host}:${connection.port}`,
               namespace: activeNamespace,
-              namespaces,
+              namespaces: activeNamespaces,
             }
           : null,
       );
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeId, activeNamespace, namespaces, connections]);
+    }, [activeConnectionId, activeNamespace, namespacesByConnection, connections]);
 
     // The sidebar owns the connection state, so when it unmounts the context is gone.
     useEffect(() => () => onContextChange?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+    /** Connecting = adding (or re-activating) the connection's root in the active workspace. */
     async function connect(connection: ConnectionProfile) {
       const label = connection.name || `${connection.host}:${connection.port}`;
-      setActiveId(connection.id);
-      setLoadedFor(null);
-      setRootSession((session) => session + 1);
       setExplorerCollapsed(false);
       setConnectionsCollapsed(true);
       setConnectingTo(label);
       onLog(`Conectando a "${label}"…`);
       try {
         const availableNamespaces = await window.electronAPI.atelier.listNamespaces(connection.id);
-        setNamespaces(availableNamespaces);
+        setNamespacesByConnection((current) => ({ ...current, [connection.id]: availableNamespaces }));
         const namespace = availableNamespaces.includes(connection.namespace)
           ? connection.namespace
           : availableNamespaces[0];
-        setActiveNamespace(namespace);
-        setLoadedFor(connection.id);
         onLog(`Conectado. Namespaces disponíveis: ${availableNamespaces.join(", ")}.`, "success");
-        // The connecting overlay stays up until the RootExplorer finishes its first document load
-        // (see handleRootLoadSettled); with no namespace there is nothing to load.
-        if (!namespace) setConnectingTo(null);
+        if (!namespace) {
+          setConnectingTo(null);
+          return;
+        }
+        const workspaceId = activeWorkspace(getWorkspaces()).id;
+        const find = () => findMatchingRoots(currentRoots(), connection.id, namespace)[0];
+        if (!find()) {
+          updateWorkspaces((state) =>
+            addRoot(state, workspaceId, { connectionId: connection.id, namespace }),
+          );
+        }
+        const root = find();
+        if (!root) {
+          setConnectingTo(null);
+          return;
+        }
+        // The overlay stays up until this root's (re)load settles (see handleRootLoadSettled).
+        pendingConnectRootRef.current = root.id;
+        activateRoot(root.id);
+        expandRoot(root.id);
+        // Already mounted (reconnecting): reload it. Otherwise mounting does the first load.
+        rootHandles.current.get(root.id)?.refresh(true);
       } catch (error) {
         onLog(`Erro ao conectar: ${(error as Error).message}`, "error");
         setConnectingTo(null);
       }
     }
 
-    function handleRootLoadSettled() {
+    function handleRootLoadSettled(rootId: string) {
+      if (pendingConnectRootRef.current !== rootId) return;
+      pendingConnectRootRef.current = null;
       setConnectingTo(null);
     }
 
+    /** Switches the active root to another namespace of its connection. */
     function changeNamespace(namespace: string) {
-      // Read through the ref: the imperative handle calls this from the render that built it.
-      if (namespace === activeConnectionRef.current?.namespace) {
+      const workspace = activeWorkspace(getWorkspaces());
+      const root = currentActiveRoot();
+      if (!root || !namespace) return;
+      if (namespace === root.namespace) {
         // Same namespace: no prop change to trigger a load, so reload explicitly (as before).
-        rootRef.current?.refresh(true);
+        rootHandles.current.get(root.id)?.refresh(true);
         return;
       }
-      setActiveNamespace(namespace);
+      const next = updateWorkspaces((state) =>
+        updateRoot(state, workspace.id, root.id, { namespace }),
+      );
+      const nextRoots = activeWorkspace(next).roots;
+      if (nextRoots.find((r) => r.id === root.id)?.namespace === namespace) return;
+      // Refused: another root already shows that namespace of this connection. Go to it instead.
+      const existing = findMatchingRoots(nextRoots, root.connectionId, namespace)[0];
+      if (existing) {
+        activateRoot(existing.id);
+        onLog(`O namespace ${namespace} já está aberto como outra raiz; ela foi ativada.`);
+      }
     }
 
-    /** Right-click on the blank area of the explorer: the root's own menu. */
-    function handleContextMenu(event: React.MouseEvent<HTMLDivElement>) {
+    /** Right-click on the blank area of a root: that root's own menu. */
+    function handleRootContextMenu(rootId: string, event: React.MouseEvent<HTMLDivElement>) {
       // Events from the root's portaled dialogs still bubble here through the React tree.
       if (!event.currentTarget.contains(event.target as Node)) return;
       event.preventDefault();
-      rootRef.current?.openContextMenu(event.clientX, event.clientY);
+      activateRoot(rootId);
+      rootHandles.current.get(rootId)?.openContextMenu(event.clientX, event.clientY);
+    }
+
+    function renderRoot(root: WorkspaceRoot) {
+      const connection = connections.find((c) => c.id === root.connectionId);
+      const { text, missing } = rootHeaderLabel(root, connection);
+      const open = openRoots.has(root.id);
+      const status = rootStatus[root.id];
+      return (
+        <section
+          key={root.id}
+          className={`explorer-root${root.id === activeRootId ? " active" : ""}${open ? " open" : ""}`}
+          onMouseDownCapture={() => activateRoot(root.id)}
+          onFocusCapture={() => activateRoot(root.id)}
+        >
+          <div
+            className={`explorer-root-header${missing ? " missing" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={open}
+            title={missing ? `Conexão ${root.connectionId} não existe mais` : text}
+            onClick={() => toggleRoot(root.id)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                toggleRoot(root.id);
+              }
+            }}
+          >
+            <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
+            <span className="explorer-root-title">{text}</span>
+            <ConnectionEnvTag connectionId={root.connectionId} />
+            {status?.loading && (
+              <span className="explorer-root-status" title="Carregando…" aria-label="Carregando">
+                …
+              </span>
+            )}
+            {status?.error && !status.loading && (
+              <span className="explorer-root-status error" title={status.error} aria-label="Erro">
+                !
+              </span>
+            )}
+          </div>
+          {visitedRoots.has(root.id) && (
+            <div
+              className="explorer-root-body"
+              hidden={!open}
+              onContextMenu={(event) => handleRootContextMenu(root.id, event)}
+            >
+              <RootExplorer
+                ref={(handle) => {
+                  if (handle) rootHandles.current.set(root.id, handle);
+                  else rootHandles.current.delete(root.id);
+                }}
+                connectionId={root.connectionId}
+                namespace={root.namespace}
+                filter={filter}
+                showSystemFiles={showSystemFiles}
+                activeDocument={activeDocument}
+                overlayHost={overlayHost}
+                onOpenDocument={(connectionId, namespace, name, content) => {
+                  activateRoot(root.id);
+                  onOpenDocument(connectionId, namespace, name, content);
+                }}
+                onLog={onLog}
+                onDocumentDeleted={onDocumentDeleted}
+                onDocumentRenamed={onDocumentRenamed}
+                onOpenApiTester={onOpenApiTester}
+                onOpenAgent={onOpenAgent}
+                onLoadSettled={() => handleRootLoadSettled(root.id)}
+                onStatusChange={(next) =>
+                  setRootStatus((current) => {
+                    const previous = current[root.id];
+                    return previous?.loading === next.loading && previous.error === next.error
+                      ? current
+                      : { ...current, [root.id]: next };
+                  })
+                }
+              />
+            </div>
+          )}
+        </section>
+      );
     }
 
     if (!hasElectronAPI) {
@@ -369,17 +618,17 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           collapsed={explorerCollapsed}
           onToggleCollapsed={() => setExplorerCollapsed((value) => !value)}
           actions={
-            activeId ? (
+            activeRoot ? (
               <>
-                <button type="button" onClick={() => rootRef.current?.openNewClassDialog()} title="Nova classe" aria-label="Nova classe">
+                <button type="button" onClick={() => activeHandle()?.openNewClassDialog()} title="Nova classe" aria-label="Nova classe">
                   <Icon icon={Braces} />
                 </button>
-                <button type="button" onClick={() => rootRef.current?.openNewFileDialog()} title="Novo arquivo" aria-label="Novo arquivo">
+                <button type="button" onClick={() => activeHandle()?.openNewFileDialog()} title="Novo arquivo" aria-label="Novo arquivo">
                   <Icon icon={FilePlus} />
                 </button>
                 <button
                   type="button"
-                  onClick={() => rootRef.current?.openExportDialog([])}
+                  onClick={() => activeHandle()?.openExportDialog([])}
                   title="Exportar classes como XML…"
                   aria-label="Exportar classes como XML"
                 >
@@ -389,19 +638,22 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             ) : undefined
           }
         >
-          {!activeId ? (
+          {!activeRoot ? (
             <p className="connection-status">
               Conecte-se a um servidor na vista Servidores para navegar pelos arquivos.
             </p>
           ) : (
-            <div className="documents-list" onContextMenu={handleContextMenu}>
+            <div className="documents-list">
               <label className="namespace-select">
                 Namespace
                 <select
                   value={activeNamespace}
                   onChange={(event) => changeNamespace(event.target.value)}
                 >
-                  {namespaces.map((namespace) => (
+                  {(activeNamespaces.includes(activeNamespace)
+                    ? activeNamespaces
+                    : [activeNamespace, ...activeNamespaces]
+                  ).map((namespace) => (
                     <option key={namespace} value={namespace}>
                       {namespace}
                     </option>
@@ -413,28 +665,16 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 onFilterChange={setFilter}
                 showSystemFiles={showSystemFiles}
                 onShowSystemFilesChange={setShowSystemFiles}
-                onCollapseAll={() => rootRef.current?.collapseAll()}
-                onRefresh={() => rootRef.current?.refresh(true)}
+                onCollapseAll={() => {
+                  for (const handle of rootHandles.current.values()) handle.collapseAll();
+                }}
+                onRefresh={() => {
+                  for (const [id, handle] of rootHandles.current) {
+                    if (openRoots.has(id)) handle.refresh(true);
+                  }
+                }}
               />
-              {loadedFor === activeId && activeNamespace && (
-                <RootExplorer
-                  key={rootSession}
-                  ref={rootRef}
-                  connectionId={activeId}
-                  namespace={activeNamespace}
-                  filter={filter}
-                  showSystemFiles={showSystemFiles}
-                  activeDocument={activeDocument}
-                  overlayHost={overlayHost}
-                  onOpenDocument={onOpenDocument}
-                  onLog={onLog}
-                  onDocumentDeleted={onDocumentDeleted}
-                  onDocumentRenamed={onDocumentRenamed}
-                  onOpenApiTester={onOpenApiTester}
-                  onOpenAgent={onOpenAgent}
-                  onLoadSettled={handleRootLoadSettled}
-                />
-              )}
+              <div className="explorer-roots">{roots.map(renderRoot)}</div>
             </div>
           )}
         </SidebarSection>
@@ -442,7 +682,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
 
         <div className="sidebar-view" hidden={view !== "specs"}>
         <SpecsPanel
-          connectionId={activeId}
+          connectionId={activeConnectionId}
           namespace={activeNamespace || null}
           collapsed={specsCollapsed}
           onToggleCollapsed={() => setSpecsCollapsed((value) => !value)}
@@ -466,7 +706,10 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         >
           <ul className="connections-list">
             {connections.map((connection) => (
-              <li key={connection.id} className={connection.id === activeId ? "active" : ""}>
+              <li
+                key={connection.id}
+                className={connection.id === activeConnectionId ? "active" : ""}
+              >
                 <span
                   className="connection-name"
                   onClick={() => connect(connection)}

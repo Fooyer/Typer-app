@@ -150,7 +150,7 @@ cada fase.
     pura que sair no caminho vai para `utils/` com teste.
     *Aceite:* explorador, atalhos e handle do painel (`refreshDocuments`, `revealDocument`,
     `openExportDialog`, `getActiveContext`, `changeNamespace`) iguais a antes.
-  - [ ] **T3.3b Várias raízes.** O explorador lista as raízes do workspace ativo (`useWorkspaces`),
+  - [x] **T3.3b Várias raízes.** O explorador lista as raízes do workspace ativo (`useWorkspaces`),
     cada uma com cabeçalho recolhível "Conexão · NAMESPACE" + `EnvTag` + carregando/erro. **Raiz
     ativa** = a última clicada (padrão: a primeira); chip da barra de título, barra de status, Specs,
     `getActiveContext` e `changeNamespace` (= `updateRoot` do namespace) seguem a raiz ativa.

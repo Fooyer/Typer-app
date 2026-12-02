@@ -46,6 +46,8 @@ export interface RootExplorerProps {
   onOpenAgent?: (connectionId: string, namespace: string) => void;
   /** Fired each time a document load finishes, whether it worked or not. */
   onLoadSettled?: () => void;
+  /** Loading / error state of the root's document list, for the section header. */
+  onStatusChange?: (status: { loading: boolean; error: string | null }) => void;
 }
 
 export interface RootExplorerHandle {
@@ -86,15 +88,21 @@ const RootExplorer = forwardRef<RootExplorerHandle, RootExplorerProps>(function 
     onOpenApiTester,
     onOpenAgent,
     onLoadSettled,
+    onStatusChange,
   },
   ref,
 ) {
-  const { documents: allDocuments, reload } = useRootDocuments(
-    connectionId,
-    namespace,
-    onLog,
-    onLoadSettled,
-  );
+  const {
+    documents: allDocuments,
+    reload,
+    loading,
+    error: loadError,
+  } = useRootDocuments(connectionId, namespace, onLog, onLoadSettled);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  useEffect(() => {
+    onStatusChangeRef.current?.({ loading, error: loadError });
+  }, [loading, loadError]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
