@@ -3,10 +3,12 @@ mod agent_run;
 mod ai_settings;
 mod atelier;
 mod atelier_commands;
+mod claude_code;
 mod connections;
 mod dialogs;
 mod specs;
 mod studio_csp;
+mod studio_registry;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -35,11 +37,13 @@ pub fn run() {
             atelier_commands::atelier_invoke_studio_user_action,
             atelier_commands::atelier_invoke_studio_after_user_action,
             studio_csp::studio_open_csp_action,
+            studio_registry::studio_list_registry_servers,
             dialogs::dialog_save_text_file,
             agent_run::agent_run,
             agent_run::agent_abort,
             agent_run::agent_force_reset,
             agent_run::model_list,
+            claude_code::claude_code_status,
             agent_bridge::agent_resolve_pending_write,
             ai_settings::ai_get_config,
             ai_settings::ai_save_config,

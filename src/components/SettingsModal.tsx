@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
-import type { UpdaterStatus } from "../platform/types";
+import { Bot, Info, Palette, X } from "lucide-react";
+import { Icon, type IconComponent } from "./Icon";
+import type { ClaudeCodeStatus, UpdaterStatus } from "../platform/types";
 import type { AppTheme } from "../themes/registry";
 import {
   AI_PROVIDERS,
+  CLAUDE_CODE_PROVIDER_ID,
   loadAiPreference,
   saveAiPreference,
 } from "../utils/aiPreference";
+import {
+  loadAgentPosition,
+  saveAgentPosition,
+  type AgentPosition,
+} from "../utils/agentDockPreference";
 import AppLogo from "./AppLogo";
 
 const RELEASES_URL = "https://github.com/Fooyer/Typer-app/releases";
@@ -28,10 +36,10 @@ export interface SettingsModalProps {
 
 type SettingsTab = "aparencia" | "ia" | "sobre";
 
-const TABS: { id: SettingsTab; label: string; icon: string; desc: string }[] = [
-  { id: "aparencia", label: "Aparência", icon: "🎨", desc: "Tema, cores e destaque" },
-  { id: "ia", label: "Inteligência Artificial", icon: "🤖", desc: "Provedor, modelo e chaves" },
-  { id: "sobre", label: "Sobre", icon: "ℹ️", desc: "Versão e atualizações" },
+const TABS: { id: SettingsTab; label: string; icon: IconComponent; desc: string }[] = [
+  { id: "aparencia", label: "Aparência", icon: Palette, desc: "Tema, cores e destaque" },
+  { id: "ia", label: "Inteligência Artificial", icon: Bot, desc: "Provedor, modelo e chaves" },
+  { id: "sobre", label: "Sobre", icon: Info, desc: "Versão e atualizações" },
 ];
 
 // Presets shown alongside the free-form color picker — "Padrão" (null) restores the original brand
@@ -98,6 +106,7 @@ function SettingsModal({
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   // True only while the opencode CLI call behind modelOptions is in flight, so just the model field
   // shows a spinner — the rest of the modal (provider select, API keys, etc.) stays fully usable.
+  const [agentPosition, setAgentPosition] = useState<AgentPosition>(loadAgentPosition);
   const [modelsLoading, setModelsLoading] = useState(false);
   // Draft API keys for BOTH here: each provider row keeps its own typed-but-unsaved value, so the
   // user can fill several keys and save them all at once (the main process persists each provider's
@@ -157,7 +166,28 @@ function SettingsModal({
   }, [hasElectronAPI, providerId]);
 
   const isDefaultProvider = providerId === "default";
-  const keyProviders = AI_PROVIDERS.filter((p) => p.id !== "default");
+  const isClaudeCode = providerId === CLAUDE_CODE_PROVIDER_ID;
+  const keyProviders = AI_PROVIDERS.filter((p) => p.id !== "default" && p.usesApiKey !== false);
+
+  const [claudeStatus, setClaudeStatus] = useState<ClaudeCodeStatus | null>(null);
+  const [claudeChecking, setClaudeChecking] = useState(false);
+
+  async function checkClaudeStatus() {
+    if (!hasElectronAPI) return;
+    setClaudeChecking(true);
+    try {
+      setClaudeStatus(await window.electronAPI.ai.claudeCodeStatus());
+    } catch {
+      setClaudeStatus({ installed: false, version: null, loggedIn: null, detail: null });
+    } finally {
+      setClaudeChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isClaudeCode) void checkClaudeStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isClaudeCode]);
 
   function setApiKeyValue(id: string, value: string) {
     setApiKeys((prev) => ({ ...prev, [id]: value }));
@@ -217,8 +247,8 @@ function SettingsModal({
             <h3>Configurações</h3>
             <p>Ajuste a aparência do Typer e a IA que alimenta o painel do agente.</p>
           </div>
-          <button type="button" className="settings-close" onClick={onClose} title="Fechar">
-            ✕
+          <button type="button" className="settings-close" onClick={onClose} title="Fechar" aria-label="Fechar">
+            <Icon icon={X} size={14} />
           </button>
         </div>
 
@@ -231,7 +261,9 @@ function SettingsModal({
                 className={`settings-tab${activeTab === tab.id ? " active" : ""}`}
                 onClick={() => setActiveTab(tab.id)}
               >
-                <span className="settings-tab-icon">{tab.icon}</span>
+                <span className="settings-tab-icon">
+                  <Icon icon={tab.icon} size={16} />
+                </span>
                 <span className="settings-tab-text">
                   <span className="settings-tab-label">{tab.label}</span>
                   <span className="settings-tab-desc">{tab.desc}</span>
@@ -315,7 +347,7 @@ function SettingsModal({
                         title="Cor personalizada"
                         style={isCustomAccent ? { background: accentOverride! } : undefined}
                       >
-                        🎨
+                        <Icon icon={Palette} size={14} />
                         <input
                           type="color"
                           value={accentOverride ?? "#7c3aed"}
@@ -330,6 +362,31 @@ function SettingsModal({
 
             {activeTab === "ia" && (
               <>
+                <section className="settings-section">
+                  <div className="settings-section-head">
+                    <h4>Posição do agente</h4>
+                    <p className="settings-hint">
+                      Abra o agente como uma aba do editor ou como um painel fixo à direita.
+                    </p>
+                  </div>
+                  <div className="settings-card">
+                    <label className="settings-field">
+                      <span>Posição</span>
+                      <select
+                        value={agentPosition}
+                        onChange={(event) => {
+                          const value = event.target.value as AgentPosition;
+                          setAgentPosition(value);
+                          saveAgentPosition(value);
+                        }}
+                      >
+                        <option value="tab">Aba do editor</option>
+                        <option value="right">Painel à direita</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+
                 <section className="settings-section">
                   <div className="settings-section-head">
                     <h4>Provedor de IA do agente</h4>
@@ -354,6 +411,51 @@ function SettingsModal({
                       </select>
                     </label>
 
+                    {isClaudeCode && (
+                      <div className="settings-field">
+                        <span className="settings-key-row">
+                          Claude Code neste computador
+                          {claudeChecking ? (
+                            <em className="settings-key-status">verificando…</em>
+                          ) : claudeStatus?.installed && claudeStatus.loggedIn !== false ? (
+                            <em className="settings-key-status ok">
+                              {claudeStatus.loggedIn ? "conectado" : "instalado"}
+                            </em>
+                          ) : (
+                            <em className="settings-key-status missing">
+                              {claudeStatus?.installed ? "sem login" : "não encontrado"}
+                            </em>
+                          )}
+                        </span>
+                        {claudeStatus?.installed && (
+                          <span className="settings-hint">
+                            {[claudeStatus.version, claudeStatus.detail].filter(Boolean).join(" · ")}
+                          </span>
+                        )}
+                        {claudeStatus && !claudeStatus.installed && (
+                          <span className="settings-hint">
+                            Não encontrei o Claude Code: nem o comando <code>claude</code> no PATH,
+                            nem o que acompanha o app desktop do Claude. Instale um deles e
+                            clique em verificar novamente.
+                          </span>
+                        )}
+                        {claudeStatus?.installed && claudeStatus.loggedIn === false && (
+                          <span className="settings-hint">
+                            Abra um terminal, rode <code>claude</code> e use <code>/login</code> com
+                            a sua conta do plano. Depois clique em verificar novamente.
+                          </span>
+                        )}
+                        <span className="settings-hint">
+                          O app usa o login do seu próprio Claude Code (consumo do plano, não da API).
+                          Nenhuma credencial passa por aqui, e <code>ANTHROPIC_API_KEY</code> é
+                          ignorada para não cobrar na API.
+                        </span>
+                        <button type="button" onClick={() => void checkClaudeStatus()} disabled={claudeChecking}>
+                          Verificar novamente
+                        </button>
+                      </div>
+                    )}
+
                     <label className="settings-field">
                       <span>Modelo</span>
                       <div className="settings-model-input">
@@ -365,7 +467,9 @@ function SettingsModal({
                           placeholder={
                             isDefaultProvider
                               ? "modelo padrão do opencode"
-                              : "digite o id do modelo aceito pelo provedor"
+                              : isClaudeCode
+                                ? "vazio = padrão do seu Claude Code (ou sonnet, opus, haiku)"
+                                : "digite o id do modelo aceito pelo provedor"
                           }
                         />
                         {modelsLoading && (

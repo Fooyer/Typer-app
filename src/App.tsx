@@ -1,15 +1,78 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { ConnectionEnvDot } from "./components/EnvTag";
+import { computeTabTitles } from "./utils/tabTitles";
+import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
+import { getConnectionMeta, subscribeConnectionMeta, environmentColor } from "./utils/connectionMeta";
+import { confirmDialog } from "./components/ConfirmModal";
+import { createSessionSkips, effectiveReadOnly, isProdEnvironment, shouldConfirmProd } from "./utils/prodSafety";
+import { Bot, Circle, Database, FileText, GitCompare, Home, Lock, PlugZap, X } from "lucide-react";
+import { Icon } from "./components/Icon";
+import { PanelBottom, PanelLeft, Repeat } from "lucide-react";
+import TitleBarCenter from "./components/TitleBarCenter";
+import WorkspaceSwitcher from "./components/WorkspaceSwitcher";
+import StatusBar from "./components/StatusBar";
+import { resolveStatusContext, type CompileStatus } from "./utils/statusBar";
+import { cursorStore } from "./utils/cursorStore";
+import {
+  back as navBackHistory,
+  canBack,
+  canForward,
+  currentLocation,
+  emptyHistory,
+  forward as navForwardHistory,
+  push as navPush,
+  removeDocument as navRemoveDocument,
+  type NavHistory,
+  type NavLocation,
+} from "./utils/navHistory";
 import * as monaco from "monaco-editor";
 import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
 import ApiTester from "./components/ApiTester";
+import ClassInspector from "./components/ClassInspector";
+import StudioInspector from "./components/StudioInspector";
+import { computeMemberEdit } from "./utils/udlEdit";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
-import ConnectionsPanel, { type ConnectionsPanelHandle } from "./components/ConnectionsPanel";
+import ConnectionsPanel, {
+  type ConnectionsPanelHandle,
+  type ServerContextInfo,
+} from "./components/ConnectionsPanel";
 import MenuBar, { type MenuDef } from "./components/MenuBar";
-import OutputPanel, { type LogLevel, type LogLine, type OutputTab } from "./components/OutputPanel";
+import { buildMenus, type Command, type MenuLayout } from "./commands/registry";
+import { useCommandDispatcher } from "./commands/useCommandDispatcher";
+import OutputPanel, { type LogLevel, type LogLine } from "./components/OutputPanel";
+import ActivityBar from "./components/ActivityBar";
+import SearchPanel from "./components/SearchPanel";
+import { nextSidebarState, type ActivityView } from "./utils/activityView";
+import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
+import RootPickerModal from "./components/RootPickerModal";
+import ImportXmlModal, { type ImportXmlFile } from "./components/ImportXmlModal";
+import { decideTargetRoot } from "./utils/targetRoot";
+import DiffEditorView from "./components/DiffEditorView";
+import {
+  canCompareDocument,
+  compareCandidates,
+  diffTabId,
+  diffTabTitle,
+  isDocumentNotFound,
+} from "./utils/compareRoots";
 import type { SearchMatch } from "./components/SearchPanel";
+import {
+  SEARCH_SCOPE_KEY,
+  normalizeScope,
+  readStoredScope,
+  resolveScope,
+  rootLabelFor,
+  saveStoredScope,
+  scopeOptions as buildScopeOptions,
+  type ScopeRoot,
+  type ScopeValue,
+} from "./utils/searchScope";
 import SettingsModal from "./components/SettingsModal";
+import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
+import AboutModal from "./components/AboutModal";
+import WorkspacesModal from "./components/WorkspacesModal";
 import SqlRunner from "./components/SqlRunner";
 import StudioDialogModal, { type StudioDialogRequest } from "./components/StudioDialogModal";
 import WelcomePanel from "./components/WelcomePanel";
@@ -29,17 +92,37 @@ import { matchesAnyGlob } from "./utils/glob";
 import { mapWithConcurrency } from "./utils/concurrency";
 import { classSourceToExportXml } from "./utils/classXmlExport";
 import { downloadTextFile } from "./utils/download";
+import { cycleTabId, moveItem, nextActiveAfterClose, tabIdsToClose, type CloseScope } from "./utils/tabOps";
+import {
+  createSessionSaver,
+  loadSession,
+  type SessionState,
+  type SessionTab,
+} from "./utils/session";
+import { loadInspectorOpen, saveInspectorOpen } from "./utils/inspectorPreference";
+import {
+  clampDockWidth,
+  loadAgentDockOpen,
+  loadAgentDockRoot,
+  saveAgentDockRoot,
+  loadAgentDockWidth,
+  loadAgentPosition,
+  onAgentPositionChange,
+  saveAgentDockOpen,
+  saveAgentDockWidth,
+  type AgentPosition,
+} from "./utils/agentDockPreference";
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
-import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
-import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
-import { getKnownClasses } from "./monaco/classIndex";
+import { setDefinitionNavigator } from "./monaco/classReferenceNavigation";
+import type { MemberKind } from "./monaco/definitionTarget";
 import { setClassMemberProvider, type ClassMember } from "./monaco/classMembers";
 import { setTypeParameterProvider } from "./monaco/typeParameters";
-import type { StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
+import type { ConnectionProfile, StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
 
 // Read once at module load (before App() ever mounts) so a persisted custom theme is registered
 // into themes/registry.ts's in-memory theme list before the component's first render asks for it.
 const storedThemePreference = loadThemePreference();
+const initialSession = loadSession();
 if (
   storedThemePreference?.custom &&
   storedThemePreference.custom.id === storedThemePreference.themeId
@@ -58,13 +141,14 @@ if (
  * of sitting flush against the window edge. A few px taller than `.output-panel-header`'s own
  * rendered height in style.css (padding + the row of small buttons + border-bottom). */
 const OUTPUT_COLLAPSED_HEIGHT = 48;
+const AGENT_DOCK_BUSY_KEY = "agent-dock";
 
 /** How often to re-check GitHub Releases for a new version, on top of the check on startup. */
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 interface Tab {
   id: string;
-  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome";
+  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome" | "diff";
   title: string;
   content: string;
   savedContent: string;
@@ -80,6 +164,9 @@ interface Tab {
    * until then, same as any tab not backed by a server document. */
   readOnly?: boolean;
   readOnlyReason?: string;
+  /** Only for kind "diff" (T4.1): `content` is the source root's text (modified side), `original`
+   * the other root's. Never saved, never dirty (savedContent === content), not persisted in the session. */
+  diff?: { docName: string; original: string };
 }
 
 function isDirty(tab: Tab): boolean {
@@ -104,13 +191,29 @@ function App() {
   const [activeTabId, setActiveTabId] = useState<string | null>("tab-welcome");
   const [pendingCloseId, setPendingCloseId] = useState<string | null>(null);
   const [pendingWindowClose, setPendingWindowClose] = useState(false);
+  // Bulk close (others/right/all) waiting for confirmation because some tabs have unsaved changes.
+  const [pendingBulkCloseIds, setPendingBulkCloseIds] = useState<string[] | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
+  const tabMenuRef = useRef<HTMLUListElement | null>(null);
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [tabDrop, setTabDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<Record<string, Diagnostic[]>>({});
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [outputOpen, setOutputOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(initialSession.sidebarOpen);
+  const [outputOpen, setOutputOpen] = useState(initialSession.outputOpen);
+  const [inspectorOpen, setInspectorOpen] = useState(loadInspectorOpen);
   const [outputResizing, setOutputResizing] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(280);
-  const [outputHeight, setOutputHeight] = useState(200);
+  // Agent docked on the right (Settings > "Posição do agente"). dockRoot is the root resolved when
+  // the dock was opened; the panel stays mounted while hidden only if a run is in flight.
+  const [agentPosition, setAgentPosition] = useState<AgentPosition>(loadAgentPosition);
+  const [dockRoot, setDockRoot] = useState(loadAgentDockRoot);
+  const [agentDockOpen, setAgentDockOpen] = useState(
+    () => loadAgentDockOpen() && loadAgentPosition() === "right" && loadAgentDockRoot() !== null,
+  );
+  const [agentDockWidth, setAgentDockWidth] = useState(loadAgentDockWidth);
+  useEffect(() => saveAgentDockRoot(dockRoot), [dockRoot]);
+  const [sidebarWidth, setSidebarWidth] = useState(initialSession.sidebarWidth);
+  const [outputHeight, setOutputHeight] = useState(initialSession.outputHeight);
   const [logLines, setLogLines] = useState<LogLine[]>([]);
   const [themes, setThemes] = useState<AppTheme[]>(() => getAllThemes());
   const [themeId, setThemeId] = useState(() =>
@@ -120,10 +223,42 @@ function App() {
   );
   const [accentOverride, setAccentOverride] = useState<string | null>(() => loadAccentOverride());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState(0);
   const [studioMenus, setStudioMenus] = useState<StudioMenu[]>([]);
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
-  const [outputTab, setOutputTab] = useState<OutputTab>("log");
+  const [rootPicker, setRootPicker] = useState<{ roots: ScopeRoot[]; purpose?: string } | null>(null);
+  const rootPickerResolve = useRef<((root: ScopeRoot | null) => void) | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteInitialQuery, setPaletteInitialQuery] = useState("");
+  const [serverContext, setServerContext] = useState<ServerContextInfo | null>(null);
+  const [compileStatus, setCompileStatus] = useState<CompileStatus | null>(null);
+  const [busyAgentTabs, setBusyAgentTabs] = useState<ReadonlySet<string>>(new Set());
+  const dockBusy = busyAgentTabs.has(AGENT_DOCK_BUSY_KEY);
+  useEffect(() => onAgentPositionChange(setAgentPosition), []);
+  // Switching to "tab" closes the dock (kept hidden, not killed, if a run is in flight).
+  useEffect(() => {
+    if (agentPosition !== "tab") return;
+    setAgentDockOpen(false);
+    saveAgentDockOpen(false);
+    if (!dockBusy) setDockRoot(null);
+  }, [agentPosition, dockBusy]);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hasElectronAPI) return;
+    window.electronAPI.app
+      .getVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion(null));
+  }, []);
+  const [navHistory, setNavHistory] = useState<NavHistory>(emptyHistory);
+  const navRef = useRef<NavHistory>(navHistory);
+  // True while Back/Forward itself opens a document, so that navigation is not recorded again.
+  const navSuppressRef = useRef(false);
+  const [activeView, setActiveView] = useState<ActivityView>(initialSession.activeView);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMask, setSearchMask] = useState("");
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
@@ -131,9 +266,19 @@ function App() {
   const [searchStatus, setSearchStatus] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
-  const searchScopeRef = useRef<{ connectionId: string; namespace: string } | null>(null);
+  const [searchScopeRaw, setSearchScopeRaw] = useState<ScopeValue>(() =>
+    readStoredScope(SEARCH_SCOPE_KEY),
+  );
+  const [searchRootCount, setSearchRootCount] = useState(1);
   const searchTokenRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const xmlInputRef = useRef<HTMLInputElement>(null);
+  const xmlTargetRef = useRef<{ connectionId: string; namespace: string } | null>(null);
+  const [importXml, setImportXml] = useState<{
+    connectionId: string;
+    namespace: string;
+    files: ImportXmlFile[];
+  } | null>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const connectionsPanelRef = useRef<ConnectionsPanelHandle>(null);
   const nextLogId = useRef(1);
@@ -141,9 +286,78 @@ function App() {
   // Read by the window-close listener below, which is registered once on mount — a ref keeps it
   // seeing the current tabs instead of whatever `tabs` was when the listener was first attached.
   const tabsRef = useRef<Tab[]>(tabs);
+  // False until the startup restore of the previous session has finished. The save effect below
+  // stays off until then, otherwise the initial (Welcome-only) tab list would overwrite the stored
+  // session before it was read back.
+  const [sessionReady, setSessionReady] = useState(false);
+  const restoreStartedRef = useRef(false);
+  const sessionSaverRef = useRef(createSessionSaver(400));
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const isClsCodeTab = activeTab?.kind === "code" && /\.cls$/i.test(activeTab.docName ?? "");
   tabsRef.current = tabs;
+
+  // Display titles (disambiguating suffix + tooltip) for server tabs. Connection names come from the
+  // profile list, reloaded when a tab references an unknown connection or the window regains focus.
+  const [connectionProfiles, setConnectionProfiles] = useState<ConnectionProfile[]>([]);
+  const workspaceState = useWorkspaces();
+  useEffect(() => {
+    if (!hasElectronAPI) return;
+    const load = () => {
+      window.electronAPI.connections
+        .list()
+        .then(setConnectionProfiles)
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  const unknownConnection = tabs.some(
+    (tab) => tab.connectionId && !connectionProfiles.some((p) => p.id === tab.connectionId),
+  );
+  useEffect(() => {
+    if (!unknownConnection || !hasElectronAPI) return;
+    window.electronAPI.connections
+      .list()
+      .then(setConnectionProfiles)
+      .catch(() => {});
+  }, [unknownConnection, tabs.length]);
+  const tabDisplay = useMemo(() => {
+    const roots = activeWorkspace(workspaceState)?.roots ?? [];
+    return computeTabTitles(tabs, {
+      rootLabel: (connectionId, namespace) =>
+        roots.find((r) => r.connectionId === connectionId && r.namespace === namespace)?.label,
+      connectionName: (connectionId) => {
+        const profile = connectionProfiles.find((p) => p.id === connectionId);
+        return profile ? profile.name || `${profile.host}:${profile.port}` : undefined;
+      },
+    });
+  }, [tabs, workspaceState, connectionProfiles]);
+
+  // Scope (current / all / one root) of Quick Open and Find in Files, over the active workspace.
+  const scopeRoots = useMemo(() => activeWorkspace(workspaceState)?.roots ?? [], [workspaceState]);
+  // T3.6: re-render when connection environments change, and remember per-connection "don't ask again".
+  const [, bumpMeta] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeConnectionMeta(bumpMeta), []);
+  const prodSkips = useRef(createSessionSkips()).current;
+  const prodMetaFor = (connectionId: string | undefined | null) => {
+    const meta = connectionId ? getConnectionMeta(connectionId) : undefined;
+    return isProdEnvironment(meta) && meta ? meta : undefined;
+  };
+  const tabRoOf = (tab: Tab) => effectiveReadOnly(tab, scopeRoots);
+  const activeProdMeta = prodMetaFor(activeTab?.connectionId ?? serverContext?.connectionId);
+  const prodColor = activeProdMeta ? environmentColor(activeProdMeta) : undefined;
+  const scopeLabelOf = useCallback(
+    (connectionId: string, namespace: string) =>
+      rootLabelFor(connectionId, namespace, scopeRoots, connectionProfiles),
+    [scopeRoots, connectionProfiles],
+  );
+  const searchScope = normalizeScope(searchScopeRaw, scopeRoots);
+  const searchScopeOptions = useMemo(
+    () => buildScopeOptions(scopeRoots, scopeLabelOf),
+    [scopeRoots, scopeLabelOf],
+  );
 
   // Server context for actions that need one (open class, find-in-files, ...). Normally the active
   // tab points at a connection, but the Welcome tab doesn't — there we fall back to whatever server
@@ -154,9 +368,148 @@ function App() {
     return connectionsPanelRef.current?.getActiveContext() ?? null;
   }
 
+  function setNav(next: NavHistory) {
+    navRef.current = next;
+    setNavHistory(next);
+  }
+
+  /** Records `destination`, first recording the document being left so Back returns to it. */
+  function recordNav(destination: NavLocation) {
+    if (navSuppressRef.current) return;
+    let next = navRef.current;
+    if (activeTab?.connectionId && activeTab.namespace && activeTab.docName) {
+      next = navPush(next, {
+        connectionId: activeTab.connectionId,
+        namespace: activeTab.namespace,
+        docName: activeTab.docName,
+        line: cursorStore.get()?.line,
+      });
+    }
+    setNav(navPush(next, destination));
+  }
+
+  async function goToLocation(location: NavLocation) {
+    const { connectionId, namespace, docName, line } = location;
+    const existing = tabsRef.current.find(
+      (tab) =>
+        tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
+    );
+    if (existing) {
+      setActiveTabId(existing.id);
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
+      return;
+    }
+    try {
+      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
+      const id = `doc-${nextTabId.current}`;
+      navSuppressRef.current = true;
+      try {
+        handleOpenDocument(connectionId, namespace, docName, doc.content.join("\n"));
+      } finally {
+        navSuppressRef.current = false;
+      }
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line));
+    } catch (error) {
+      appendLog(`Não foi possível abrir "${docName}": ${(error as Error).message}`, "error");
+    }
+  }
+
+  function navigateBack() {
+    const next = navBackHistory(navRef.current);
+    const target = currentLocation(next);
+    if (next === navRef.current || !target) return;
+    setNav(next);
+    void goToLocation(target);
+  }
+
+  function navigateForward() {
+    const next = navForwardHistory(navRef.current);
+    const target = currentLocation(next);
+    if (next === navRef.current || !target) return;
+    setNav(next);
+    void goToLocation(target);
+  }
+
   function appendLog(message: string, level: LogLevel = "info") {
     const time = new Date().toLocaleTimeString();
     setLogLines((lines) => [...lines, { id: nextLogId.current++, time, level, message }]);
+  }
+
+  /** Re-opens the tabs of the previous session. Documents are refetched from the server (unsaved
+   * content is deliberately not restored). A tab that fails is logged and skipped; the others are
+   * unaffected. Order and the active tab are preserved when they were restored. */
+  async function restoreSession() {
+    const saved = initialSession;
+    const activeKey = saved.activeIndex;
+    const results = await Promise.all(
+      saved.tabs.map(async (entry, index): Promise<{ tab: Tab; index: number } | null> => {
+        try {
+          if (entry.kind === "sql") {
+            const id = `sql-${nextTabId.current++}`;
+            return {
+              index,
+              tab: {
+                id,
+                kind: "sql",
+                title: "Consulta SQL",
+                content: entry.query,
+                savedContent: entry.query,
+                connectionId: entry.connectionId,
+                namespace: entry.namespace,
+              },
+            };
+          }
+          if (entry.kind === "spec") {
+            const content = await window.electronAPI.specs.read(entry.path);
+            const id = `spec-${nextTabId.current++}`;
+            const name = entry.path.split(/[/\\]/).pop() ?? entry.path;
+            return {
+              index,
+              tab: { id, kind: "spec", title: name, content, savedContent: content, specPath: entry.path },
+            };
+          }
+          const doc = await window.electronAPI.atelier.getDocument(
+            entry.connectionId,
+            entry.namespace,
+            entry.docName,
+          );
+          const content = doc.content.join("\n");
+          const id = `doc-${nextTabId.current++}`;
+          return {
+            index,
+            tab: {
+              id,
+              kind: "code",
+              title: entry.docName,
+              content,
+              savedContent: content,
+              connectionId: entry.connectionId,
+              namespace: entry.namespace,
+              docName: entry.docName,
+            },
+          };
+        } catch (error) {
+          const what = entry.kind === "code" ? entry.docName : entry.kind === "spec" ? entry.path : "SQL";
+          appendLog(
+            `Sessão: não foi possível restaurar "${what}": ${(error as Error).message}`,
+            "warn",
+          );
+          return null;
+        }
+      }),
+    );
+    const restored = results.filter((r): r is { tab: Tab; index: number } => r !== null);
+    if (restored.length > 0) {
+      const restoredTabs = restored.map((r) => r.tab);
+      const activeRestored = restored.find((r) => r.index === activeKey)?.tab ?? restoredTabs[restoredTabs.length - 1];
+      setTabs((prev) => [...restoredTabs, ...prev.filter((t) => t.id !== "tab-welcome")]);
+      // Only take over the selection if the user hasn't navigated away from the Welcome tab meanwhile.
+      setActiveTabId((current) => (current === "tab-welcome" ? activeRestored.id : current));
+      for (const { tab } of restored) {
+        if (tab.kind === "code" && tab.connectionId && tab.namespace && tab.docName)
+          applyReadOnlyStatus(tab.id, tab.connectionId, tab.namespace, tab.docName);
+      }
+    }
   }
 
   function selectTheme(id: string) {
@@ -270,6 +623,7 @@ function App() {
       (t) => t.connectionId === connectionId && t.namespace === namespace && t.docName === docName,
     );
     if (tab) removeTab(tab.id);
+    setNav(navRemoveDocument(navRef.current, connectionId, namespace, docName));
   }
 
   function handleDocumentRenamed(
@@ -364,21 +718,21 @@ function App() {
     namespace: string,
     name: string,
     content: string,
-    methodName?: string,
+    line?: number,
+    column?: number,
   ) {
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === name,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName: name, line });
       setActiveTabId(existing.id);
-      if (methodName) {
-        const line = findMethodLine(existing.content, methodName);
-        if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
-      }
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line, column));
       return;
     }
     const id = `doc-${nextTabId.current++}`;
+    recordNav({ connectionId, namespace, docName: name, line });
     setTabs((prev) => [
       ...prev,
       {
@@ -395,81 +749,17 @@ function App() {
     setActiveTabId(id);
     appendLog(`${name} aberto (${namespace}).`, "success");
     applyReadOnlyStatus(id, connectionId, namespace, name);
-    if (methodName) {
-      const line = findMethodLine(content, methodName);
-      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line));
-    }
+    if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line, column));
   }
 
-  /** Walks up `className`'s `Extends` chain (breadth-first, one visit per class) looking for a
-   * class that declares `methodName` directly — so F12 on `..Method`/`##class(X).Method` still
-   * finds it when it's actually inherited (e.g. `%PurgeIndices`/`%BuildIndices` from
-   * `%Persistent`), not just when `className` declares it itself. Reuses an already-open tab's
-   * content instead of refetching it. Best-effort: a superclass with no fetchable source (a
-   * compiled-only system class, a typo, no permission) is skipped rather than aborting the search. */
-  async function findMethodOwner(
-    connectionId: string,
-    namespace: string,
+  /** Opens a class by its full name (Quick Open / workspace restore). Go to Definition goes through
+   * the definition navigator instead, which also resolves short names and members. */
+  async function openClassByName(
     className: string,
-    methodName: string,
-  ): Promise<{ className: string; content: string } | null> {
-    const visited = new Set<string>();
-    const queue: string[] = [className];
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      const key = current.toLowerCase();
-      if (visited.has(key)) continue;
-      visited.add(key);
-
-      const openTab = tabs.find(
-        (tab) =>
-          tab.connectionId === connectionId &&
-          tab.namespace === namespace &&
-          tab.docName === `${current}.cls`,
-      );
-      let resolvedName = current;
-      let content: string;
-      if (openTab) {
-        content = openTab.content;
-      } else {
-        const fetched = await fetchClassSourceWithSystemAlias(connectionId, namespace, current);
-        if (!fetched) continue;
-        resolvedName = fetched.resolvedName;
-        content = fetched.content;
-      }
-
-      if (findMethodLine(content, methodName)) return { className: resolvedName, content };
-      queue.push(...parseSuperclasses(content));
-    }
-    return null;
-  }
-
-  /** `Extends %Persistent` etc. is a compiler shorthand — the document is actually stored as
-   * `%Library.Persistent.cls`, so a bare `%Name` superclass that 404s on its own name gets one
-   * retry under `%Library.<Name>` before `findMethodOwner` gives up on that branch. */
-  async function fetchClassSourceWithSystemAlias(
-    connectionId: string,
-    namespace: string,
-    className: string,
-  ): Promise<{ resolvedName: string; content: string } | null> {
-    try {
-      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, `${className}.cls`);
-      return { resolvedName: className, content: doc.content.join("\n") };
-    } catch {
-      if (!/^%[^.]+$/.test(className)) return null;
-      const qualified = `%Library.${className.slice(1)}`;
-      try {
-        const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, `${qualified}.cls`);
-        return { resolvedName: qualified, content: doc.content.join("\n") };
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  async function openClassByName(className: string, methodName?: string) {
+    target?: { connectionId: string; namespace: string },
+  ) {
     if (!hasElectronAPI) return;
-    const context = getActiveServerContext();
+    const context = target ?? getActiveServerContext();
     if (!context?.connectionId || !context.namespace) {
       appendLog(
         `Não é possível abrir "${className}": nenhum servidor conectado. Use Conexões à esquerda para conectar.`,
@@ -478,43 +768,21 @@ function App() {
       return;
     }
     const { connectionId, namespace } = context;
-
-    let targetClassName = className;
-    let ownerContent: string | null = null;
-    if (methodName) {
-      const owner = await findMethodOwner(connectionId, namespace, className, methodName);
-      if (owner) {
-        targetClassName = owner.className;
-        ownerContent = owner.content;
-      } else {
-        appendLog(
-          `Método "${methodName}" não encontrado em ${className} nem em suas classes-mãe.`,
-          "error",
-        );
-      }
-    }
-
-    const docName = `${targetClassName}.cls`;
+    const docName = `${className}.cls`;
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName });
       setActiveTabId(existing.id);
-      if (methodName) {
-        const line = findMethodLine(existing.content, methodName);
-        if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
-      }
       return;
     }
-    appendLog(`Abrindo definição de ${targetClassName}…`);
     try {
-      const content =
-        ownerContent ??
-        (await window.electronAPI.atelier.getDocument(connectionId, namespace, docName)).content.join("\n");
-      handleOpenDocument(connectionId, namespace, docName, content, methodName);
+      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
+      handleOpenDocument(connectionId, namespace, docName, doc.content.join("\n"));
     } catch (error) {
-      appendLog(`Não foi possível abrir "${targetClassName}": ${(error as Error).message}`, "error");
+      appendLog(`Não foi possível abrir "${className}": ${(error as Error).message}`, "error");
     }
   }
 
@@ -524,6 +792,7 @@ function App() {
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === name,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName: name });
       setActiveTabId(existing.id);
       return;
     }
@@ -535,15 +804,13 @@ function App() {
     }
   }
 
-  async function openSearchResult(docName: string, line: number) {
-    const scope = searchScopeRef.current;
-    if (!scope) return;
-    const { connectionId, namespace } = scope;
+  async function openSearchResult({ connectionId, namespace, docName, line }: SearchMatch) {
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName, line });
       setActiveTabId(existing.id);
       requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
       return;
@@ -552,6 +819,7 @@ function App() {
       const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
       const id = `doc-${nextTabId.current++}`;
       const content = doc.content.join("\n");
+      recordNav({ connectionId, namespace, docName, line });
       setTabs((prev) => [
         ...prev,
         {
@@ -574,6 +842,7 @@ function App() {
   }
 
   const DEFAULT_SEARCH_MASK = "*.cls,*.int";
+  type RawMatch = Pick<SearchMatch, "docName" | "line" | "text">;
 
   // Tries IRIS's server-side full-text search first (Atelier API v2, IRIS 2023.1+): one request,
   // IRIS greps on its end and returns only matches. Servers older than v2 (or with the route
@@ -584,7 +853,7 @@ function App() {
     query: string,
     mask: string,
     token: number,
-  ): Promise<SearchMatch[] | null> {
+  ): Promise<RawMatch[] | null> {
     const documents = mask.trim() || DEFAULT_SEARCH_MASK;
     const results = await window.electronAPI.atelier.searchInFiles(
       connectionId,
@@ -593,7 +862,7 @@ function App() {
       documents,
     );
     if (searchTokenRef.current !== token) return null;
-    const matches: SearchMatch[] = [];
+    const matches: RawMatch[] = [];
     for (const entry of results) {
       // An explicit mask means the user chose exactly where to search — don't second-guess it by
       // hiding ENS/CSPX noise on top; only apply that default-noise filter when they didn't ask.
@@ -616,7 +885,7 @@ function App() {
     query: string,
     mask: string,
     token: number,
-  ): Promise<SearchMatch[] | null> {
+  ): Promise<RawMatch[] | null> {
     setSearchStatus(`Listando arquivos em ${namespace}…`);
     const docs = await window.electronAPI.atelier.listDocuments(connectionId, namespace);
     if (searchTokenRef.current !== token) return null;
@@ -625,7 +894,7 @@ function App() {
     );
     setSearchStatus(`Pesquisando "${query}" em ${targets.length} arquivo(s)…`);
     const needle = searchCaseSensitive ? query : query.toLowerCase();
-    const matches: SearchMatch[] = [];
+    const matches: RawMatch[] = [];
     let scanned = 0;
     await mapWithConcurrency(targets, 6, async (doc) => {
       if (searchTokenRef.current !== token) return;
@@ -653,46 +922,69 @@ function App() {
     return matches;
   }
 
+  /** Searches one root: server-side first, then the per-file download fallback. Null = cancelled. */
+  async function searchOneRoot(
+    connectionId: string,
+    namespace: string,
+    query: string,
+    mask: string,
+    token: number,
+  ): Promise<RawMatch[] | null> {
+    let matches: RawMatch[] | null = null;
+    try {
+      matches = await runFindInFilesViaServer(connectionId, namespace, query, mask, token);
+    } catch (serverSearchError) {
+      if (searchTokenRef.current !== token) return null;
+      appendLog(
+        `Busca server-side (v2/action/search) indisponível: ${(serverSearchError as Error).message}. Usando download por arquivo.`,
+        "info",
+      );
+    }
+    if (searchTokenRef.current !== token) return null;
+    if (!matches) matches = await runFindInFilesByDownload(connectionId, namespace, query, mask, token);
+    return matches;
+  }
+
   async function runFindInFiles() {
     if (!hasElectronAPI) return;
-    const context = getActiveServerContext();
-    if (!context?.connectionId || !context.namespace) {
+    const targets = resolveScope(searchScope, scopeRoots, getActiveServerContext(), scopeLabelOf);
+    if (targets.length === 0) {
       setSearchStatus("Conecte-se a um servidor para pesquisar em todos os arquivos.");
       return;
     }
     const query = searchQuery.trim();
     if (!query) return;
-    const { connectionId, namespace } = context;
     const token = ++searchTokenRef.current;
-    searchScopeRef.current = { connectionId, namespace };
     setSearchRunning(true);
     setSearchResults([]);
-    setSearchStatus(`Pesquisando "${query}" em ${namespace}…`);
+    setSearchRootCount(targets.length);
     const mask = searchMask;
     try {
-      let matches: SearchMatch[] | null = null;
-      try {
-        matches = await runFindInFilesViaServer(connectionId, namespace, query, mask, token);
-      } catch (serverSearchError) {
-        if (searchTokenRef.current !== token) return;
-        appendLog(
-          `Busca server-side (v2/action/search) indisponível: ${(serverSearchError as Error).message}. Usando download por arquivo.`,
-          "info",
-        );
+      const all: SearchMatch[] = [];
+      const failed: string[] = [];
+      for (const target of targets) {
+        const { connectionId, namespace, label } = target;
+        setSearchStatus(`Pesquisando "${query}" em ${label}…`);
+        let found: RawMatch[] | null;
+        try {
+          found = await searchOneRoot(connectionId, namespace, query, mask, token);
+        } catch (error) {
+          if (searchTokenRef.current !== token) return;
+          if (targets.length === 1) throw error;
+          appendLog(`Erro na pesquisa em ${label}: ${(error as Error).message}`, "error");
+          failed.push(label);
+          continue;
+        }
+        if (!found || searchTokenRef.current !== token) return;
+        found.sort((a, b) => a.docName.localeCompare(b.docName) || a.line - b.line);
+        for (const m of found) all.push({ ...m, connectionId, namespace, rootLabel: label });
       }
-      if (searchTokenRef.current !== token) return;
-      if (!matches) {
-        matches = await runFindInFilesByDownload(connectionId, namespace, query, mask, token);
-      }
-      if (!matches || searchTokenRef.current !== token) return;
-      matches.sort((a, b) => a.docName.localeCompare(b.docName) || a.line - b.line);
-      setSearchResults(matches);
-      const fileCount = new Set(matches.map((m) => m.docName)).size;
-      setSearchStatus(
-        matches.length
-          ? `${matches.length} ocorrência(s) em ${fileCount} arquivo(s).`
-          : "Nenhuma ocorrência encontrada.",
-      );
+      setSearchResults(all);
+      const fileCount = new Set(all.map((m) => `${m.connectionId}|${m.namespace}|${m.docName}`)).size;
+      const base = all.length
+        ? `${all.length} ocorrência(s) em ${fileCount} arquivo(s).`
+        : "Nenhuma ocorrência encontrada.";
+      setSearchStatus(failed.length ? `${base} Falha em: ${failed.join(", ")}.` : base);
     } catch (error) {
       if (searchTokenRef.current === token)
         setSearchStatus(`Erro na pesquisa: ${(error as Error).message}`);
@@ -711,9 +1003,46 @@ function App() {
     setSearchStatus("Pesquisa cancelada.");
   }
 
+  /** Reveals a tab's document in the Explorer tree (defaults to the active tab). Opens the sidebar
+   * first when it is closed. Only works for the connection/namespace the Explorer currently shows. */
+  function revealTabInExplorer(tabId: string | null = activeTabId) {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab?.connectionId || !tab.namespace || !tab.docName) {
+      appendLog("Revelar no explorador: a aba não é um documento do servidor.", "warn");
+      return;
+    }
+    const { connectionId, namespace, docName } = tab;
+    const attempt = () => {
+      const revealed = connectionsPanelRef.current?.revealDocument(connectionId, namespace, docName);
+      if (!revealed) {
+        appendLog(
+          `Revelar no explorador: ${docName} não está na conexão/namespace exibidos (${namespace}). Selecione-os no explorador.`,
+          "warn",
+        );
+      }
+    };
+    if (panelOpen) attempt();
+    else {
+      setPanelOpen(true);
+      setTimeout(attempt, 150);
+    }
+  }
+
+  /** Activity bar click: toggles the sidebar on the active view, or switches view and opens it. */
+  function selectActivityView(view: ActivityView) {
+    const next = nextSidebarState({ view: activeView, open: panelOpen }, view);
+    setActiveView(next.view);
+    setPanelOpen(next.open);
+  }
+
+  /** Always shows the view (never toggles) — used by the keyboard commands. */
+  function showActivityView(view: ActivityView) {
+    setActiveView(view);
+    setPanelOpen(true);
+  }
+
   function openFindInFiles() {
-    setOutputOpen(true);
-    setOutputTab("search");
+    showActivityView("search");
     setSearchFocusToken((token) => token + 1);
   }
 
@@ -925,8 +1254,196 @@ function App() {
     }
   }
 
-  function openSqlTab() {
-    const existing = tabs.find((tab) => tab.kind === "sql");
+  /** Root for SQL/Agent actions: the active tab's, the only workspace root, or the one the user picks
+   * in the quick picker. Resolves to null when there is no root at all and to undefined when the
+   * user cancels the picker (Esc). */
+  async function pickTargetRoot(
+    purpose?: string,
+  ): Promise<{ connectionId: string; namespace: string } | null | undefined> {
+    const decision = decideTargetRoot(activeTab, scopeRoots);
+    if (decision.kind === "use") return decision;
+    if (decision.kind === "none") return null;
+    return new Promise((resolve) => {
+      rootPickerResolve.current = (root) =>
+        resolve(root ? { connectionId: root.connectionId, namespace: root.namespace } : undefined);
+      setRootPicker({ roots: decision.roots, purpose });
+    });
+  }
+
+  function settleRootPicker(root: ScopeRoot | null) {
+    rootPickerResolve.current?.(root);
+    rootPickerResolve.current = null;
+    setRootPicker(null);
+  }
+
+  /** "Comparar com…": asks for another root, fetches the same document there and opens a read-only
+   * diff tab (other root on the left, `source.content` on the right). */
+  async function compareDocumentWithRoot(source: {
+    connectionId: string;
+    namespace: string;
+    docName: string;
+    /** Buffer to compare (a tab's current text, even if dirty); fetched from the source root if omitted. */
+    content?: string;
+  }) {
+    if (!canCompareDocument(source, scopeRoots)) {
+      appendLog("Comparar com…: é preciso um documento de código e ao menos duas raízes no workspace.", "warn");
+      return;
+    }
+    const candidates = compareCandidates(scopeRoots, source);
+    const other =
+      candidates.length === 1
+        ? candidates[0]
+        : await new Promise<ScopeRoot | null>((resolve) => {
+            rootPickerResolve.current = resolve;
+            setRootPicker({ roots: candidates, purpose: "comparar" });
+          });
+    if (!other) return;
+    const otherLabel = scopeLabelOf(other.connectionId, other.namespace);
+    let original: string;
+    try {
+      const doc = await window.electronAPI.atelier.getDocument(other.connectionId, other.namespace, source.docName);
+      original = doc.content.join("\n");
+    } catch (error) {
+      const message = isDocumentNotFound(error)
+        ? `${source.docName} não existe em ${otherLabel}; nada para comparar.`
+        : `Não foi possível ler ${source.docName} de ${otherLabel}: ${(error as Error)?.message ?? error}`;
+      appendLog(message, isDocumentNotFound(error) ? "warn" : "error");
+      void showAlert(message);
+      return;
+    }
+    let modified = source.content;
+    if (modified === undefined) {
+      try {
+        const doc = await window.electronAPI.atelier.getDocument(source.connectionId, source.namespace, source.docName);
+        modified = doc.content.join("\n");
+      } catch (error) {
+        appendLog(`Não foi possível ler ${source.docName}: ${(error as Error)?.message ?? error}`, "error");
+        return;
+      }
+    }
+    const id = diffTabId(source.docName, source, other);
+    const tab: Tab = {
+      id,
+      kind: "diff",
+      title: diffTabTitle(source.docName, otherLabel),
+      content: modified,
+      savedContent: modified,
+      diff: { docName: source.docName, original },
+    };
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? tab : t)) : [...prev, tab]));
+    setActiveTabId(id);
+  }
+
+  /** Opens a change proposed by the agent as a read-only diff tab (server text on the left, proposal
+   * on the right). The id is derived from the root, document and both texts, so re-clicking the same
+   * change focuses the existing tab. */
+  function openAgentChange(
+    root: { connectionId: string; namespace: string },
+    change: { docName: string; original: string; modified: string; title?: string },
+  ) {
+    const hash = (text: string) => {
+      let h = 5381;
+      for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+      return h.toString(36);
+    };
+    const id = `diff:agent:${root.connectionId}|${root.namespace}|${change.docName}|${hash(change.original)}|${hash(change.modified)}`;
+    const tab: Tab = {
+      id,
+      kind: "diff",
+      title: change.title ?? `${change.docName} (agente)`,
+      content: change.modified,
+      savedContent: change.modified,
+      diff: { docName: change.docName, original: change.original },
+    };
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, tab]));
+    setActiveTabId(id);
+  }
+
+  function compareTabWithRoot(tab: Tab) {
+    if (tab.kind !== "code" || !tab.connectionId || !tab.namespace || !tab.docName) return;
+    void compareDocumentWithRoot({
+      connectionId: tab.connectionId,
+      namespace: tab.namespace,
+      docName: tab.docName,
+      content: tab.content,
+    });
+  }
+
+  async function openSqlFromCommand() {
+    const root = await pickTargetRoot("a consulta SQL");
+    if (root === undefined) return;
+    openSqlTab(root ?? undefined);
+  }
+
+  async function openAgentFromCommand() {
+    const root = await pickTargetRoot("o agente");
+    if (root === undefined) return;
+    if (!root) {
+      appendLog("Nenhuma raiz no workspace ativo para abrir o agente.", "warn");
+      return;
+    }
+    openAgent(root.connectionId, root.namespace);
+  }
+
+  function openAgent(connectionId: string, namespace: string) {
+    if (agentPosition === "right") openAgentDock(connectionId, namespace);
+    else openAgentTab(connectionId, namespace);
+  }
+
+  function openAgentDock(connectionId: string, namespace: string) {
+    // Never swap the root under a running agent: just show the dock again.
+    if (!dockBusy) setDockRoot({ connectionId, namespace });
+    setAgentDockOpen(true);
+    saveAgentDockOpen(true);
+  }
+
+  function closeAgentDock() {
+    setAgentDockOpen(false);
+    saveAgentDockOpen(false);
+    if (!dockBusy) setDockRoot(null);
+  }
+
+  function toggleAgentDock() {
+    if (agentDockOpen) {
+      closeAgentDock();
+      return;
+    }
+    if (dockRoot) {
+      setAgentDockOpen(true);
+      saveAgentDockOpen(true);
+      return;
+    }
+    void openAgentFromCommand();
+  }
+
+  function startDockResize(event: React.MouseEvent) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = agentDockWidth;
+    let latest = startWidth;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    function onMove(moveEvent: MouseEvent) {
+      latest = clampDockWidth(startWidth - (moveEvent.clientX - startX));
+      setAgentDockWidth(latest);
+    }
+    function onUp() {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      saveAgentDockWidth(latest);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  function openSqlTab(root?: { connectionId: string; namespace: string }) {
+    const existing = tabs.find(
+      (tab) =>
+        tab.kind === "sql" &&
+        (!root || (tab.connectionId === root.connectionId && tab.namespace === root.namespace)),
+    );
     if (existing) {
       setActiveTabId(existing.id);
       return;
@@ -934,7 +1451,15 @@ function App() {
     const id = `sql-${nextTabId.current++}`;
     setTabs((prev) => [
       ...prev,
-      { id, kind: "sql", title: "Consulta SQL", content: "", savedContent: "" },
+      {
+        id,
+        kind: "sql",
+        title: "Consulta SQL",
+        content: "",
+        savedContent: "",
+        connectionId: root?.connectionId,
+        namespace: root?.namespace,
+      },
     ]);
     setActiveTabId(id);
   }
@@ -985,6 +1510,11 @@ function App() {
       },
     ]);
     setActiveTabId(id);
+  }
+
+  /** Shows the Studio-style Inspector in the sidebar (it follows the active .cls tab). */
+  function openStudioInspector() {
+    showActivityView("inspector");
   }
 
   function openSpecTab(specPath: string, name: string, content: string) {
@@ -1080,16 +1610,109 @@ function App() {
     removeTab(tabId);
   }
 
+  function removeTabs(ids: string[]) {
+    if (ids.length === 0) return;
+    const closed = new Set(ids);
+    setActiveTabId(nextActiveAfterClose(tabsRef.current, ids, activeTabId));
+    setTabs((prev) => prev.filter((tab) => !closed.has(tab.id)));
+    setDiagnostics((prev) => {
+      const next = Object.fromEntries(Object.entries(prev).filter(([id]) => !closed.has(id)));
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }
+
+  /** Closes several tabs; asks once when any of them has unsaved changes. */
+  function closeTabs(scope: CloseScope, targetId: string) {
+    const ids = tabIdsToClose(tabsRef.current, targetId, scope);
+    if (ids.length === 0) return;
+    const closing = new Set(ids);
+    if (tabsRef.current.some((tab) => closing.has(tab.id) && isDirty(tab))) {
+      setPendingBulkCloseIds(ids);
+      return;
+    }
+    removeTabs(ids);
+  }
+
+  function handleTabDrop(targetId: string, after: boolean) {
+    const current = tabsRef.current;
+    const from = current.findIndex((t) => t.id === dragTabId);
+    const target = current.findIndex((t) => t.id === targetId);
+    setDragTabId(null);
+    setTabDrop(null);
+    if (from < 0 || target < 0) return;
+    const insertAt = target + (after ? 1 : 0);
+    const to = insertAt > from ? insertAt - 1 : insertAt;
+    if (to === from) return;
+    setTabs((prev) => moveItem(prev, from, to));
+  }
+
+  /** "Importar XML…": resolves the target root, applies read-only / prod guards, then opens the file picker. */
+  async function startImportXml() {
+    const target = await pickTargetRoot("importar XML");
+    if (target === undefined) return;
+    if (target === null) {
+      await showAlert("Nenhuma raiz disponível para importar XML. Abra uma conexão primeiro.");
+      return;
+    }
+    const { connectionId, namespace } = target;
+    const ro = effectiveReadOnly({ connectionId, namespace }, scopeRoots);
+    if (ro.readOnly) {
+      await showAlert(`Não é possível importar XML em ${namespace}: ${ro.reason ?? "raiz somente leitura."}`);
+      return;
+    }
+    if (shouldConfirmProd(getConnectionMeta(connectionId), connectionId, prodSkips)) {
+      const answer = await confirmDialog({
+        title: "Importar XML em PRODUÇÃO?",
+        details: [scopeLabelOf(connectionId, namespace), "Documentos existentes serão sobrescritos e compilados."],
+        confirmLabel: "Continuar",
+        allowSkip: true,
+      });
+      if (!answer.confirmed) return;
+      if (answer.skipSession) prodSkips.skip(connectionId);
+    }
+    xmlTargetRef.current = target;
+    xmlInputRef.current?.click();
+  }
+
+  async function handleXmlFilesPicked(list: FileList | null) {
+    const target = xmlTargetRef.current;
+    xmlTargetRef.current = null;
+    if (!target || !list || list.length === 0) return;
+    try {
+      const files: ImportXmlFile[] = [];
+      for (const file of Array.from(list)) files.push({ name: file.name, text: await file.text() });
+      setImportXml({ ...target, files });
+    } catch (error) {
+      await showAlert(`Falha ao ler o arquivo XML: ${(error as Error).message}`);
+    }
+  }
+
   async function saveAndCompile() {
     const tab = activeTab;
     if (!tab || !tab.connectionId || !tab.namespace || !tab.docName) return;
     const { connectionId, namespace, docName } = tab;
-    if (tab.readOnly) {
+    const ro = effectiveReadOnly(tab, scopeRoots);
+    if (ro.readOnly) {
       appendLog(
-        `Não é possível salvar "${docName}": ${tab.readOnlyReason ?? "o servidor marca este documento como somente leitura."}`,
-        "error",
+        `Não é possível salvar "${docName}": ${ro.reason ?? "o servidor marca este documento como somente leitura."}`,
+        "warn",
       );
       return;
+    }
+    if (shouldConfirmProd(getConnectionMeta(connectionId), connectionId, prodSkips)) {
+      const profile = connectionProfiles.find((p) => p.id === connectionId);
+      const profileName = profile ? profile.name || `${profile.host}:${profile.port}` : connectionId;
+      const answer = await confirmDialog({
+        title: "Salvar e compilar em PRODUÇÃO?",
+        details: [docName, `${profileName} · ${namespace}`],
+        confirmLabel: "Salvar e compilar",
+        allowSkip: true,
+      });
+      if (!answer.confirmed) {
+        appendLog(`Salvar e compilar "${docName}" cancelado.`, "info");
+        return;
+      }
+      if (answer.skipSession) prodSkips.skip(connectionId);
     }
     appendLog(`Salvando ${docName}…`);
     try {
@@ -1101,6 +1724,8 @@ function App() {
 
       const parsed = parseCompileDiagnostics(output);
       setDiagnostics((prev) => ({ ...prev, [tab.id]: parsed }));
+      const errorCount = parsed.filter((d) => d.severity === "error").length;
+      setCompileStatus({ docName, ok: errorCount === 0, at: new Date(), errors: errorCount });
 
       // Compiling can change the document server-side (e.g. IRIS appends/updates a Storage
       // definition for persistent classes), so reload it instead of just marking the local edit as saved.
@@ -1122,6 +1747,7 @@ function App() {
       );
     } catch (error) {
       appendLog(`Erro ao salvar/compilar ${docName}: ${(error as Error).message}`, "error");
+      setCompileStatus({ docName, ok: false, at: new Date() });
     }
   }
 
@@ -1186,29 +1812,182 @@ function App() {
     window.addEventListener("mouseup", onUp);
   }
 
+  // Restore the previous session once, on startup. Layout was already applied through the lazy
+  // initial state above; only the tabs need async work. The ref guards against StrictMode's double
+  // effect invocation (which would otherwise fetch every document twice). Restoring does not wait
+  // for the sidebar's connection list: documents are fetched by connectionId straight from the
+  // main process, and a missing connection simply fails that one tab with a logged warning.
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        saveActiveTab();
-      }
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
-        event.preventDefault();
-        openFindInFiles();
-      }
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "o") {
-        event.preventDefault();
-        setQuickOpenOpen(true);
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    if (restoreStartedRef.current) return;
+    restoreStartedRef.current = true;
+    if (!hasElectronAPI) return; // outside Tauri: nothing to restore, and never save (see below)
+    restoreSession()
+      .catch((error) => appendLog(`Sessão: falha ao restaurar: ${(error as Error).message}`, "warn"))
+      .finally(() => setSessionReady(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, []);
+
+  // Persist layout + open tabs (references only), debounced so a splitter drag doesn't write on
+  // every pixel. Gated on `sessionReady` so the initial Welcome-only state can't overwrite the
+  // stored session before the restore above has run.
+  useEffect(() => {
+    if (!sessionReady) return;
+    const descriptors: SessionTab[] = [];
+    let activeIndex: number | null = null;
+    for (const tab of tabs) {
+      let descriptor: SessionTab | null = null;
+      if (tab.kind === "code" && tab.connectionId && tab.namespace && tab.docName)
+        descriptor = { kind: "code", connectionId: tab.connectionId, namespace: tab.namespace, docName: tab.docName };
+      else if (tab.kind === "spec" && tab.specPath) descriptor = { kind: "spec", path: tab.specPath };
+      else if (tab.kind === "sql")
+        descriptor =
+          tab.connectionId && tab.namespace
+            ? { kind: "sql", query: tab.content, connectionId: tab.connectionId, namespace: tab.namespace }
+            : { kind: "sql", query: tab.content };
+      // welcome, api and agent tabs are not persisted.
+      if (!descriptor) continue;
+      if (tab.id === activeTabId) activeIndex = descriptors.length;
+      descriptors.push(descriptor);
+    }
+    const state: SessionState = {
+      version: 1,
+      sidebarWidth,
+      sidebarOpen: panelOpen,
+      outputHeight,
+      outputOpen,
+      tabs: descriptors,
+      activeIndex,
+      activeView,
+    };
+    sessionSaverRef.current.schedule(state);
+  }, [sessionReady, tabs, activeTabId, sidebarWidth, panelOpen, outputHeight, outputOpen, activeView]);
+
+  // Flush a pending debounced save when the window goes away.
+  useEffect(() => {
+    const saver = sessionSaverRef.current;
+    window.addEventListener("beforeunload", saver.flush);
+    return () => {
+      window.removeEventListener("beforeunload", saver.flush);
+      saver.flush();
+    };
+  }, []);
+
+  // Tab context menu: closes on outside click / Escape / resize, and is clamped to the viewport.
+  useEffect(() => {
+    if (!tabMenu) return;
+    const close = () => setTabMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    const onDown = (event: MouseEvent) => {
+      if (!tabMenuRef.current?.contains(event.target as Node)) close();
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [tabMenu]);
+
+  useLayoutEffect(() => {
+    const el = tabMenuRef.current;
+    if (!tabMenu || !el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(tabMenu.x, window.innerWidth - rect.width - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(tabMenu.y, window.innerHeight - rect.height - 4))}px`;
+  }, [tabMenu]);
 
   useEffect(() => {
-    setClassReferenceOpener((className, methodName) => void openClassByName(className, methodName));
-    return () => setClassReferenceOpener(null);
+    const context = getActiveServerContext();
+    const findOpenTab = (docName: string) =>
+      context
+        ? tabs.find(
+            (tab) =>
+              tab.connectionId === context.connectionId &&
+              tab.namespace === context.namespace &&
+              tab.docName?.toLowerCase() === docName.toLowerCase(),
+          )
+        : undefined;
+    const query = async (sql: string, params: unknown[]) => {
+      if (!hasElectronAPI || !context) return [];
+      try {
+        return (await window.electronAPI.atelier.query(context.connectionId, context.namespace, sql, params)).rows;
+      } catch {
+        return [];
+      }
+    };
+    const ORIGIN_TABLES: Record<MemberKind, string[]> = {
+      method: ["CompiledMethod", "CompiledQuery"],
+      property: ["CompiledProperty"],
+      parameter: ["CompiledParameter"],
+      any: ["CompiledMethod", "CompiledProperty", "CompiledParameter", "CompiledQuery", "CompiledIndex", "CompiledXData"],
+    };
+    setDefinitionNavigator({
+      host: {
+        async fetchDocument(docName) {
+          const open = findOpenTab(docName);
+          if (open) return open.content;
+          if (!hasElectronAPI || !context) return null;
+          try {
+            const doc = await window.electronAPI.atelier.getDocument(context.connectionId, context.namespace, docName);
+            return doc.content.join("\n");
+          } catch {
+            return null;
+          }
+        },
+        async memberOrigin(className, member, kind) {
+          const results = await Promise.all(
+            ORIGIN_TABLES[kind].map((table) =>
+              query(`SELECT Origin FROM %Dictionary.${table} WHERE parent = ? AND Name = ?`, [className, member]),
+            ),
+          );
+          for (const rows of results) if (rows[0]?.Origin) return String(rows[0].Origin);
+          return null;
+        },
+        async propertyType(className, property) {
+          const rows = await query(
+            "SELECT Type FROM %Dictionary.CompiledProperty WHERE parent = ? AND Name = ?",
+            [className, property],
+          );
+          return rows[0]?.Type ? String(rows[0].Type) : null;
+        },
+      },
+      open({ docName, line, column, content }) {
+        if (!activeTab) return;
+        if (docName === null || docName.toLowerCase() === activeTab.docName?.toLowerCase()) {
+          if (activeTab.connectionId && activeTab.namespace && activeTab.docName) {
+            recordNav({
+              connectionId: activeTab.connectionId,
+              namespace: activeTab.namespace,
+              docName: activeTab.docName,
+              line,
+            });
+          }
+          codeEditorRef.current?.revealLine(activeTab.id, line, column);
+          return;
+        }
+        if (!context) {
+          appendLog(`Não é possível abrir "${docName}": nenhum servidor conectado.`, "error");
+          return;
+        }
+        const open = findOpenTab(docName);
+        handleOpenDocument(
+          context.connectionId,
+          context.namespace,
+          open?.docName ?? docName,
+          open?.content ?? content ?? "",
+          line,
+          column,
+        );
+      },
+      notify: (message) => appendLog(message, "error"),
+    });
+    return () => setDefinitionNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, tabs]);
 
@@ -1336,110 +2115,476 @@ function App() {
     ? tabs.find((tab) => tab.id === pendingCloseId)
     : undefined;
 
-  const menus: MenuDef[] = [
+  function openPalette(initialQuery = "") {
+    setPaletteInitialQuery(initialQuery);
+    setPaletteOpen(true);
+  }
+
+  const hasSpec = activeTab?.kind === "spec";
+  const commands: Command[] = [
+    {
+      id: "file.open",
+      title: "Abrir Classe…",
+      category: "Arquivo",
+      shortcut: "Ctrl+O",
+      run: () => setQuickOpenOpen(true),
+    },
+    {
+      id: "file.openAlias",
+      title: "Abrir Classe…",
+      category: "Arquivo",
+      shortcut: "Ctrl+P",
+      hidden: true,
+      run: () => setQuickOpenOpen(true),
+    },
+    {
+      id: "file.save",
+      title: hasSpec ? "Salvar" : "Salvar e Compilar",
+      category: "Arquivo",
+      shortcut: "Ctrl+S",
+      when: () => (hasSpec ? !!activeTab?.specPath : !!activeTab?.connectionId),
+      run: saveActiveTab,
+    },
+    {
+      id: "file.exportXml",
+      title: "Exportar Classe como XML…",
+      category: "Arquivo",
+      when: () => activeTab?.kind === "code",
+      run: () => {
+        if (activeTab?.kind !== "code") return;
+        if (hasElectronAPI && activeTab.docName) {
+          connectionsPanelRef.current?.openExportDialog([activeTab.docName]);
+        } else {
+          void exportActiveClassAsXml();
+        }
+      },
+    },
+    {
+      id: "file.compareWithRoot",
+      title: "Comparar com outra raiz…",
+      category: "Arquivo",
+      when: () =>
+        activeTab?.kind === "code" &&
+        !!activeTab.connectionId &&
+        !!activeTab.namespace &&
+        canCompareDocument(
+          { connectionId: activeTab.connectionId, namespace: activeTab.namespace, docName: activeTab.docName },
+          scopeRoots,
+        ),
+      run: () => {
+        if (activeTab) compareTabWithRoot(activeTab);
+      },
+    },
+    {
+      id: "file.apiTester",
+      title: "Testar Rotas da API…",
+      category: "Arquivo",
+      when: () =>
+        activeTab?.kind === "code" &&
+        !!activeTab?.connectionId &&
+        !!activeTab.namespace &&
+        !!activeTab.docName,
+      run: openApiTesterForActiveTab,
+    },
+    {
+      id: "file.importXml",
+      title: "Importar XML…",
+      category: "Arquivo",
+      run: () => void startImportXml(),
+    },
+    {
+      id: "file.importTheme",
+      title: "Importar Tema…",
+      category: "Arquivo",
+      run: () => fileInputRef.current?.click(),
+    },
+    {
+      id: "view.connections",
+      title: "Barra Lateral",
+      category: "Ver",
+      checked: () => panelOpen,
+      run: () => setPanelOpen((open) => !open),
+    },
+    {
+      id: "view.explorer",
+      title: "Explorador",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+E",
+      run: () => showActivityView("explorer"),
+    },
+    {
+      id: "view.servers",
+      title: "Servidores",
+      category: "Ver",
+      run: () => showActivityView("servers"),
+    },
+    {
+      id: "view.specs",
+      title: "Specs",
+      category: "Ver",
+      run: () => showActivityView("specs"),
+    },
+    {
+      id: "view.classInspector",
+      title: "Alternar Inspector de classe",
+      category: "Ver",
+      when: () => isClsCodeTab,
+      checked: () => inspectorOpen,
+      run: () =>
+        setInspectorOpen((open) => {
+          saveInspectorOpen(!open);
+          return !open;
+        }),
+    },
+    {
+      id: "view.studioInspector",
+      title: "Abrir Inspector (Studio)",
+      category: "Ver",
+      when: () => isClsCodeTab,
+      run: openStudioInspector,
+    },
+    {
+      id: "view.output",
+      title: "Saída (Output)",
+      category: "Ver",
+      checked: () => outputOpen,
+      run: () => setOutputOpen((open) => !open),
+    },
+    {
+      id: "view.commandCenter",
+      title: "Buscar classe…",
+      category: "Ver",
+      run: () => setQuickOpenOpen(true),
+    },
+    {
+      id: "nav.back",
+      title: "Voltar",
+      category: "Navegar",
+      shortcut: "Alt+ArrowLeft",
+      when: () => canBack(navHistory),
+      run: navigateBack,
+    },
+    {
+      id: "nav.forward",
+      title: "Avançar",
+      category: "Navegar",
+      shortcut: "Alt+ArrowRight",
+      when: () => canForward(navHistory),
+      run: navigateForward,
+    },
+    {
+      id: "view.revealInExplorer",
+      title: "Revelar no explorador",
+      category: "Ver",
+      run: () => revealTabInExplorer(),
+    },
+    {
+      id: "view.findInFiles",
+      title: "Busca",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+F",
+      run: openFindInFiles,
+    },
+    {
+      id: "palette.show",
+      title: "Mostrar todos os comandos",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+P",
+      run: openPalette,
+    },
+    {
+      id: "palette.showF1",
+      title: "Mostrar todos os comandos",
+      category: "Ver",
+      shortcut: "F1",
+      hidden: true,
+      run: openPalette,
+    },
+    { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: () => void openSqlFromCommand() },
+    {
+      id: "view.settings",
+      title: "Configurações…",
+      category: "Preferências",
+      run: () => setSettingsOpen(true),
+    },
+    {
+      id: "workspace.switch",
+      title: "Workspace: Trocar workspace…",
+      category: "Workspace",
+      run: () => setWorkspaceMenuRequest((n) => n + 1),
+    },
+    {
+      id: "servers.importStudio",
+      title: "Servidores: Importar do Studio…",
+      category: "Servidores",
+      run: () => connectionsPanelRef.current?.openStudioImport(),
+    },
+    {
+      id: "workspace.manage",
+      title: "Workspace: Gerenciar workspaces…",
+      category: "Workspace",
+      run: () => setWorkspacesOpen(true),
+    },
+    ...(
+      [
+        ["edit.undo", "Desfazer", "Ctrl+Z", "undo"],
+        ["edit.redo", "Refazer", "Ctrl+Y", "redo"],
+        ["edit.find", "Localizar", "Ctrl+F", "actions.find"],
+        ["edit.replace", "Substituir", "Ctrl+H", "editor.action.startFindReplaceAction"],
+        ["edit.gotoLine", "Ir para Linha…", "Ctrl+G", "editor.action.gotoLine"],
+        ["edit.goToDefinition", "Ir para Definição", "F12", "objectscript.goToDefinition"],
+        ["edit.goToSymbol", "Ir para Símbolo no Editor…", "Ctrl+Shift+O", "editor.action.quickOutline"],
+        ["edit.toggleComment", "Alternar Comentário de Linha", "Ctrl+/", "editor.action.commentLine"],
+        ["edit.blockComment", "Alternar Comentário de Bloco", "Shift+Alt+A", "editor.action.blockComment"],
+        ["edit.foldAll", "Recolher Tudo", "Ctrl+K Ctrl+0", "editor.foldAll"],
+        ["edit.unfoldAll", "Expandir Tudo", "Ctrl+K Ctrl+J", "editor.unfoldAll"],
+      ] as const
+    ).map(
+      ([id, title, shortcut, actionId]): Command => ({
+        id,
+        title,
+        category: "Editar",
+        shortcut,
+        global: false,
+        when: () => activeTab?.kind === "code",
+        run: () => codeEditorRef.current?.runAction(actionId),
+      }),
+    ),
+    {
+      id: "help.shortcuts",
+      title: "Atalhos de Teclado",
+      category: "Ajuda",
+      run: () => setShortcutsOpen(true),
+    },
+    {
+      id: "help.checkUpdates",
+      title: "Verificar Atualizações",
+      category: "Ajuda",
+      when: () => hasElectronAPI,
+      run: () => void window.electronAPI.updater.check(),
+    },
+    {
+      id: "help.about",
+      title: "Sobre o Typer",
+      category: "Ajuda",
+      run: () => setAboutOpen(true),
+    },
+    {
+      id: "agent.open",
+      title:
+        activeTab?.connectionId && activeTab?.namespace
+          ? `Abrir agente: ${activeTab.namespace}…`
+          : "Abrir agente…",
+      category: "Agente",
+      when: () => (!!activeTab?.connectionId && !!activeTab?.namespace) || scopeRoots.length > 0,
+      run: () => void openAgentFromCommand(),
+    },
+    {
+      id: "agent.toggleDock",
+      title: "Alternar painel do agente",
+      category: "Agente",
+      when: () => agentPosition === "right",
+      checked: () => agentDockOpen,
+      run: toggleAgentDock,
+    },
+    {
+      id: "tabs.close",
+      title: "Fechar aba",
+      category: "Abas",
+      shortcut: "Ctrl+W",
+      run: () => {
+        if (activeTabId) closeTab(activeTabId);
+      },
+    },
+    {
+      id: "tabs.closeAlias",
+      title: "Fechar aba",
+      category: "Abas",
+      shortcut: "Ctrl+F4",
+      hidden: true,
+      run: () => {
+        if (activeTabId) closeTab(activeTabId);
+      },
+    },
+    {
+      id: "tabs.nextAlias",
+      title: "Próxima aba",
+      category: "Abas",
+      shortcut: "Ctrl+PageDown",
+      hidden: true,
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, 1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
+      id: "tabs.previousAlias",
+      title: "Aba anterior",
+      category: "Abas",
+      shortcut: "Ctrl+PageUp",
+      hidden: true,
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, -1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
+      id: "tabs.next",
+      title: "Próxima aba",
+      category: "Abas",
+      shortcut: "Ctrl+Tab",
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, 1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
+      id: "tabs.previous",
+      title: "Aba anterior",
+      category: "Abas",
+      shortcut: "Ctrl+Shift+Tab",
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, -1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+  ];
+  useCommandDispatcher(commands);
+
+  const menuLayout: MenuLayout[] = [
     {
       label: "Arquivo",
       items: [
+        "file.open",
+        "file.save",
+        "-",
+        "file.exportXml",
+        "file.importXml",
+        "file.apiTester",
+        "-",
+        "workspace.manage",
         {
-          label: "Abrir Classe…",
-          shortcut: "Ctrl+O",
-          onSelect: () => setQuickOpenOpen(true),
+          label: "Preferências",
+          submenu: [
+            "view.settings",
+            {
+              label: "Tema",
+              submenu: themes.map((theme) => ({
+                label: theme.label,
+                checked: theme.id === themeId,
+                onSelect: () => selectTheme(theme.id),
+              })),
+            },
+            "file.importTheme",
+          ],
         },
-        {
-          label: activeTab?.kind === "spec" ? "Salvar" : "Salvar e Compilar",
-          shortcut: "Ctrl+S",
-          disabled: activeTab?.kind === "spec" ? !activeTab.specPath : !activeTab?.connectionId,
-          onSelect: saveActiveTab,
-        },
-        {
-          label: "Exportar Classe como XML…",
-          disabled: activeTab?.kind !== "code",
-          onSelect: () => {
-            if (activeTab?.kind !== "code") return;
-            if (hasElectronAPI && activeTab.docName) {
-              connectionsPanelRef.current?.openExportDialog([activeTab.docName]);
-            } else {
-              void exportActiveClassAsXml();
-            }
-          },
-        },
-        {
-          label: "Testar Rotas da API…",
-          disabled:
-            activeTab?.kind !== "code" ||
-            !activeTab?.connectionId ||
-            !activeTab.namespace ||
-            !activeTab.docName,
-          onSelect: openApiTesterForActiveTab,
-        },
-        { label: "Importar Tema…", onSelect: () => fileInputRef.current?.click() },
+      ],
+    },
+    {
+      label: "Editar",
+      items: [
+        "edit.undo",
+        "edit.redo",
+        "-",
+        "edit.find",
+        "edit.replace",
+        "edit.gotoLine",
+        "-",
+        "edit.goToDefinition",
+        "edit.goToSymbol",
+        "-",
+        "edit.toggleComment",
+        "edit.blockComment",
       ],
     },
     {
       label: "Ver",
       items: [
-        { label: "Conexões", checked: panelOpen, onSelect: () => setPanelOpen((open) => !open) },
-        {
-          label: "Saída (Output)",
-          checked: outputOpen,
-          onSelect: () => setOutputOpen((open) => !open),
-        },
-        { label: "Localizar em Arquivos…", shortcut: "Ctrl+Shift+F", onSelect: openFindInFiles },
-        { label: "Consulta SQL…", onSelect: openSqlTab },
-        {
-          label: "Tema",
-          submenu: themes.map((theme) => ({
-            label: theme.label,
-            checked: theme.id === themeId,
-            onSelect: () => selectTheme(theme.id),
-          })),
-        },
-        { label: "Configurações…", onSelect: () => setSettingsOpen(true) },
+        "palette.show",
+        "-",
+        "view.connections",
+        "view.output",
+        "-",
+        "view.explorer",
+        "view.findInFiles",
+        "view.servers",
+        "view.specs",
+        "-",
+        "view.classInspector",
+        "view.studioInspector",
+        "view.revealInExplorer",
+        "view.sql",
       ],
     },
-    {
-      label: "Agente",
-      items: [
-        {
-          label:
-            activeTab?.connectionId && activeTab?.namespace
-              ? `Abrir agente: ${activeTab.namespace}…`
-              : "Abrir agente…",
-          disabled: !activeTab?.connectionId || !activeTab?.namespace,
-          onSelect: () => {
-            if (activeTab?.connectionId && activeTab?.namespace)
-              openAgentTab(activeTab.connectionId, activeTab.namespace);
-          },
-        },
-      ],
-    },
-    ...studioMenus
-      .filter((menu) => menu.items.length > 0)
-      .map((menu) => ({
-        label: menu.name,
-        items: menu.items
-          .filter((item) => Number(item.separator) !== 1)
-          .map((item) => ({
-            label: item.name,
-            // Confirmed real (not cosmetic): clicking with enabled=0 returns a literal action=0
-            // no-op from the server, so respecting this flag is correct.
-            disabled: Number(item.enabled) === 0,
-            // The server resolves actions by a composite "menuId,itemId" string, not the bare item id
-            // (confirmed from vscode-objectscript's prepareMenuItems: `id: `${sub.id},${el.id}``).
-            onSelect: () => void runStudioAction(`${menu.id},${item.id}`),
-          })),
-      })),
+    { label: "Agente", items: ["agent.open", "agent.toggleDock"] },
   ];
+
+  const studioSubmenus = studioMenus
+    .filter((menu) => menu.items.length > 0)
+    .map((menu) => ({
+      label: menu.name,
+      submenu: menu.items
+        .filter((item) => Number(item.separator) !== 1)
+        .map((item) => ({
+          label: item.name,
+          // Confirmed real (not cosmetic): clicking with enabled=0 returns a literal action=0
+          // no-op from the server, so respecting this flag is correct.
+          disabled: Number(item.enabled) === 0,
+          // The server resolves actions by a composite "menuId,itemId" string, not the bare item id
+          // (confirmed from vscode-objectscript's prepareMenuItems: `id: `${sub.id},${el.id}``).
+          onSelect: () => void runStudioAction(`${menu.id},${item.id}`),
+        })),
+    }));
+  if (studioSubmenus.length > 0) {
+    menuLayout.push({ label: "Controle de Código", items: studioSubmenus });
+  }
+  menuLayout.push({ label: "Ajuda", items: ["help.shortcuts", "help.checkUpdates", "-", "help.about"] });
+
+  const menus: MenuDef[] = buildMenus(menuLayout, commands);
 
   return (
     <>
       <div
-        className="titlebar"
+        className={`titlebar${prodColor ? " prod-stripe" : ""}`}
+        style={prodColor ? ({ "--prod-stripe-color": prodColor } as React.CSSProperties) : undefined}
         onDoubleClick={() => hasElectronAPI && window.electronAPI.windowControls.toggleMaximize()}
       >
         <AppLogo />
         <MenuBar menus={menus} />
         <span className="titlebar-title" />
+        <WorkspaceSwitcher onManage={() => setWorkspacesOpen(true)} openRequest={workspaceMenuRequest} />
+        <TitleBarCenter
+          context={serverContext}
+          canBack={canBack(navHistory)}
+          canForward={canForward(navHistory)}
+          onBack={navigateBack}
+          onForward={navigateForward}
+          onOpenSearch={() => setQuickOpenOpen(true)}
+          onChangeNamespace={(namespace) => connectionsPanelRef.current?.changeNamespace(namespace)}
+        />
+        <span className="titlebar-title" />
+        <div className="titlebar-toggles" onDoubleClick={(event) => event.stopPropagation()}>
+          <button
+            type="button"
+            className="titlebar-icon-button"
+            title="Alternar barra lateral"
+            aria-label="Alternar barra lateral"
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((open) => !open)}
+          >
+            <Icon icon={PanelLeft} size={14} />
+          </button>
+          <button
+            type="button"
+            className="titlebar-icon-button"
+            title="Alternar painel inferior"
+            aria-label="Alternar painel inferior"
+            aria-pressed={outputOpen}
+            onClick={() => setOutputOpen((open) => !open)}
+          >
+            <Icon icon={PanelBottom} size={14} />
+          </button>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -1448,6 +2593,18 @@ function App() {
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void importThemeFile(file);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={xmlInputRef}
+          type="file"
+          accept=".xml,application/xml,text/xml"
+          multiple
+          hidden
+          onChange={(event) => {
+            const list = event.target.files;
+            void handleXmlFilesPicked(list);
             event.target.value = "";
           }}
         />
@@ -1508,11 +2665,18 @@ function App() {
         </div>
       </div>
       <div className="workbench">
-        {panelOpen && (
-          <>
-            <div className="sidebar-container" style={{ width: sidebarWidth }}>
+        <ActivityBar
+          activeView={activeView}
+          sidebarOpen={panelOpen}
+          onSelect={selectActivityView}
+        />
+        {/* Kept mounted when closed so the connection, namespace and tree state survive. */}
+        <>
+            <div className="sidebar-container" style={{ width: sidebarWidth, display: panelOpen ? undefined : "none" }}>
+              <div className="sidebar-view" hidden={activeView === "search" || activeView === "inspector"}>
               <ConnectionsPanel
                 ref={connectionsPanelRef}
+                view={activeView === "search" || activeView === "inspector" ? "explorer" : activeView}
                 onOpenDocument={handleOpenDocument}
                 onLog={appendLog}
                 onDocumentDeleted={handleDocumentDeleted}
@@ -1520,22 +2684,123 @@ function App() {
                 onOpenApiTester={(connectionId, namespace, docName) =>
                   void openApiTesterForDocument(connectionId, namespace, docName)
                 }
-                onOpenAgent={openAgentTab}
+                onOpenAgent={openAgent}
+                onCompareDocument={
+                  scopeRoots.length >= 2
+                    ? (connectionId, namespace, docName) =>
+                        void compareDocumentWithRoot({ connectionId, namespace, docName })
+                    : undefined
+                }
                 onOpenSpec={openSpecTab}
                 onSpecDeleted={handleSpecDeleted}
                 onSpecRenamed={handleSpecRenamed}
+                onContextChange={setServerContext}
+                activeDocument={
+                  activeTab?.connectionId && activeTab.namespace && activeTab.docName
+                    ? {
+                        connectionId: activeTab.connectionId,
+                        namespace: activeTab.namespace,
+                        docName: activeTab.docName,
+                      }
+                    : null
+                }
               />
+              </div>
+              <div className="sidebar sidebar-search" hidden={activeView !== "search"}>
+                <SearchPanel
+                  query={searchQuery}
+                  onQueryChange={setSearchQuery}
+                  mask={searchMask}
+                  onMaskChange={setSearchMask}
+                  caseSensitive={searchCaseSensitive}
+                  onCaseSensitiveChange={setSearchCaseSensitive}
+                  onSearch={() => void runFindInFiles()}
+                  onCancel={cancelSearch}
+                  running={searchRunning}
+                  status={searchStatus}
+                  results={searchResults}
+                  onOpenResult={(match) => void openSearchResult(match)}
+                  focusToken={searchFocusToken}
+                  scope={searchScope}
+                  scopeOptions={searchScopeOptions}
+                  onScopeChange={(value) => {
+                    setSearchScopeRaw(value);
+                    saveStoredScope(SEARCH_SCOPE_KEY, value);
+                  }}
+                  showRootHeaders={searchRootCount > 1}
+                  active={activeView === "search"}
+                />
+              </div>
+              <div className="sidebar sidebar-inspector" hidden={activeView !== "inspector"}>
+                {isClsCodeTab && activeTab ? (
+                  <StudioInspector
+                    key={activeTab.id}
+                    content={activeTab.content}
+                    savedContent={activeTab.savedContent}
+                    readOnlyReason={
+                      effectiveReadOnly(activeTab, scopeRoots).readOnly
+                        ? (effectiveReadOnly(activeTab, scopeRoots).reason ?? "Documento somente leitura")
+                        : undefined
+                    }
+                    onReplaceLines={(startLine, endLine, text) =>
+                      codeEditorRef.current?.replaceLines(activeTab.id, startLine, endLine, text) ?? false
+                    }
+                  />
+                ) : (
+                  <div className="ui-empty">Abra uma classe .cls para inspecionar.</div>
+                )}
+              </div>
             </div>
-            <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />
-          </>
-        )}
+            {panelOpen && <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />}
+        </>
         <div className="editor-column">
           <div className="tab-bar">
             <div className="tab-bar-scroll">
               {tabs.map((tab) => (
                 <div
                   key={tab.id}
-                  className={`tab${tab.id === activeTabId ? " active" : ""}`}
+                  style={
+                    prodMetaFor(tab.connectionId)
+                      ? ({ "--prod-stripe-color": environmentColor(prodMetaFor(tab.connectionId)!) } as React.CSSProperties)
+                      : undefined
+                  }
+                  className={`tab${prodMetaFor(tab.connectionId) ? " prod-tab" : ""}${tab.id === activeTabId ? " active" : ""}${
+                    dragTabId === tab.id ? " dragging" : ""
+                  }${tabDrop?.id === tab.id ? (tabDrop.after ? " drop-after" : " drop-before") : ""}`}
+                  draggable
+                  onDragStart={(event) => {
+                    if ((event.target as HTMLElement).closest(".tab-close")) {
+                      event.preventDefault();
+                      return;
+                    }
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", tab.id);
+                    setDragTabId(tab.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (!dragTabId) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const after = event.clientX > rect.left + rect.width / 2;
+                    setTabDrop((prev) =>
+                      prev?.id === tab.id && prev.after === after ? prev : { id: tab.id, after },
+                    );
+                  }}
+                  onDrop={(event) => {
+                    if (!dragTabId) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    handleTabDrop(tab.id, event.clientX > rect.left + rect.width / 2);
+                  }}
+                  onDragEnd={() => {
+                    setDragTabId(null);
+                    setTabDrop(null);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setTabMenu({ x: event.clientX, y: event.clientY, tabId: tab.id });
+                  }}
                   onClick={() => setActiveTabId(tab.id)}
                   onMouseDown={(event) => {
                     if (event.button === 1) event.preventDefault();
@@ -1543,17 +2808,23 @@ function App() {
                   onAuxClick={(event) => {
                     if (event.button === 1) closeTab(tab.id);
                   }}
-                  title={tab.readOnly ? (tab.readOnlyReason ?? "Somente leitura") : undefined}
+                  title={
+                    [tabDisplay.get(tab.id)?.tooltip, tabRoOf(tab).readOnly ? (tabRoOf(tab).reason ?? "Somente leitura") : undefined]
+                      .filter(Boolean)
+                      .join(" — ") || undefined
+                  }
                 >
                   <span className="tab-title">
-                    {tab.kind === "sql" ? "🗄️ " : ""}
-                    {tab.kind === "api" ? "🔌 " : ""}
-                    {tab.kind === "agent" ? "🤖 " : ""}
-                    {tab.kind === "spec" ? "📝 " : ""}
-                    {tab.kind === "welcome" ? "🏠 " : ""}
-                    {tab.readOnly ? "🔒 " : ""}
-                    {tab.title}
-                    {isDirty(tab) ? " ●" : ""}
+                    {tab.connectionId && <ConnectionEnvDot connectionId={tab.connectionId} />}
+                    {tab.kind === "sql" && <Icon icon={Database} size={14} />}
+                    {tab.kind === "api" && <Icon icon={PlugZap} size={14} />}
+                    {tab.kind === "agent" && <Icon icon={Bot} size={14} />}
+                    {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
+                    {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
+                    {tab.kind === "diff" && <Icon icon={GitCompare} size={14} />}
+                    {tabRoOf(tab).readOnly && <Icon icon={Lock} size={14} />}
+                    {tabDisplay.get(tab.id)?.title ?? tab.title}
+                    {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
                   </span>
                   <button
                       type="button"
@@ -1562,8 +2833,10 @@ function App() {
                         event.stopPropagation();
                         closeTab(tab.id);
                       }}
+                      title="Fechar"
+                      aria-label="Fechar aba"
                     >
-                      ×
+                      <Icon icon={X} size={14} />
                     </button>
                 </div>
               ))}
@@ -1572,14 +2845,15 @@ function App() {
               <button
                 type="button"
                 className="tab-new"
-                onClick={openSqlTab}
+                onClick={() => void openSqlFromCommand()}
                 title="Nova consulta SQL"
+                aria-label="Nova consulta SQL"
               >
-                🗄️
+                <Icon icon={Database} />
               </button>
             </div>
           </div>
-          <div className="editor-area">
+          <div className={`editor-area${inspectorOpen && isClsCodeTab ? " with-inspector" : ""}`}>
             <div
               className="editor-surface"
               style={{
@@ -1595,7 +2869,7 @@ function App() {
                     id: tab.id,
                     title: tab.title,
                     content: tab.content,
-                    readOnly: tab.readOnly,
+                    readOnly: effectiveReadOnly(tab, scopeRoots).readOnly,
                   }))}
                 activeTabId={
                   activeTab?.kind === "code" || activeTab?.kind === "spec" ? activeTabId : null
@@ -1603,12 +2877,52 @@ function App() {
                 onContentChange={updateTabContent}
                 diagnostics={diagnostics}
                 theme={themeId}
+                onCursorChange={cursorStore.set}
               />
             </div>
+            {inspectorOpen && isClsCodeTab && activeTab && (
+              <ClassInspector
+                content={activeTab.content}
+                onReveal={(line) => codeEditorRef.current?.revealLine(activeTab.id, line)}
+                readOnlyReason={
+                  effectiveReadOnly(activeTab, scopeRoots).readOnly
+                    ? (effectiveReadOnly(activeTab, scopeRoots).reason ?? "Documento somente leitura")
+                    : undefined
+                }
+                onApplyEdit={(member, changes) => {
+                  const edit = computeMemberEdit(activeTab.content, member, changes);
+                  if (!edit) return false;
+                  // Goes through the Monaco model (undoable); its change listener marks the tab dirty.
+                  return (
+                    codeEditorRef.current?.replaceLines(
+                      activeTab.id,
+                      edit.startLine,
+                      edit.endLine,
+                      edit.text,
+                    ) ?? false
+                  );
+                }}
+                onOpenStudio={openStudioInspector}
+                onClose={() => {
+                  setInspectorOpen(false);
+                  saveInspectorOpen(false);
+                }}
+              />
+            )}
+            {activeTab?.kind === "diff" && activeTab.diff && (
+              <div className="editor-surface" key={activeTab.id}>
+                <DiffEditorView
+                  docName={activeTab.diff.docName}
+                  original={activeTab.diff.original}
+                  modified={activeTab.content}
+                  theme={themeId}
+                />
+              </div>
+            )}
             {activeTab?.kind === "welcome" && (
               <div className="editor-surface">
                 <WelcomePanel
-                  onNewSql={openSqlTab}
+                  onNewSql={() => void openSqlFromCommand()}
                   onOpenClass={() => setQuickOpenOpen(true)}
                   onFindInFiles={openFindInFiles}
                   onImportTheme={() => fileInputRef.current?.click()}
@@ -1625,7 +2939,28 @@ function App() {
                   className="editor-surface"
                   style={{ display: tab.id === activeTabId ? "block" : "none" }}
                 >
-                  <SqlRunner onLog={appendLog} />
+                  <SqlRunner
+                    onLog={appendLog}
+                    initialConnectionId={tab.connectionId}
+                    initialNamespace={tab.namespace}
+                    onRootChange={(connectionId, namespace) =>
+                      setTabs((prev) =>
+                        prev.map((t) =>
+                          t.id === tab.id && (t.connectionId !== connectionId || t.namespace !== namespace)
+                            ? { ...t, connectionId, namespace }
+                            : t,
+                        ),
+                      )
+                    }
+                    initialSql={tab.content || undefined}
+                    onSqlChange={(sql) =>
+                      setTabs((prev) =>
+                        prev.map((t) =>
+                          t.id === tab.id && t.content !== sql ? { ...t, content: sql, savedContent: sql } : t,
+                        ),
+                      )
+                    }
+                  />
                 </div>
               ))}
             {tabs
@@ -1660,6 +2995,18 @@ function App() {
                     namespace={tab.namespace!}
                     onLog={appendLog}
                     onDocumentSaved={handleAgentDocumentSaved}
+                    onOpenChange={(change) =>
+                      openAgentChange({ connectionId: tab.connectionId!, namespace: tab.namespace! }, change)
+                    }
+                    onBusyChange={(busy) =>
+                      setBusyAgentTabs((prev) => {
+                        if (prev.has(tab.id) === busy) return prev;
+                        const next = new Set(prev);
+                        if (busy) next.add(tab.id);
+                        else next.delete(tab.id);
+                        return next;
+                      })
+                    }
                   />
                 </div>
               ))}
@@ -1677,34 +3024,88 @@ function App() {
             <OutputPanel
               lines={logLines}
               onClear={() => setLogLines([])}
-              activeTab={outputTab}
-              // Picking a tab while collapsed also reopens the panel — same one-click reopen the
-              // old separate collapsed bar gave, just without swapping in a different component.
-              onActiveTabChange={(tab) => {
-                setOutputTab(tab);
-                setOutputOpen(true);
-              }}
-              search={{
-                query: searchQuery,
-                onQueryChange: setSearchQuery,
-                mask: searchMask,
-                onMaskChange: setSearchMask,
-                caseSensitive: searchCaseSensitive,
-                onCaseSensitiveChange: setSearchCaseSensitive,
-                onSearch: () => void runFindInFiles(),
-                onCancel: cancelSearch,
-                running: searchRunning,
-                status: searchStatus,
-                results: searchResults,
-                onOpenResult: (docName, line) => void openSearchResult(docName, line),
-                focusToken: searchFocusToken,
-              }}
               collapsed={!outputOpen}
               onToggleCollapsed={() => setOutputOpen((open) => !open)}
             />
           </div>
         </div>
+        {dockRoot && (
+          <>
+            {agentDockOpen && (
+              <div className="resize-handle resize-handle-x" onMouseDown={startDockResize} />
+            )}
+            <aside
+              className="agent-dock"
+              style={{ width: agentDockWidth, display: agentDockOpen ? "flex" : "none" }}
+              aria-label="Painel do agente"
+            >
+              <div className="agent-dock-body">
+                <AgentPanel
+                  key={`${dockRoot.connectionId}|${dockRoot.namespace}`}
+                  connectionId={dockRoot.connectionId}
+                  namespace={dockRoot.namespace}
+                  variant="dock"
+                  headerActions={
+                    <>
+                      {!dockBusy &&
+                        activeTab?.connectionId &&
+                        activeTab.namespace &&
+                        (activeTab.connectionId !== dockRoot.connectionId ||
+                          activeTab.namespace !== dockRoot.namespace) && (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn-icon"
+                            title={`Usar a raiz da aba ativa: ${activeTab.namespace}`}
+                            onClick={() =>
+                              setDockRoot({
+                                connectionId: activeTab.connectionId!,
+                                namespace: activeTab.namespace!,
+                              })
+                            }
+                          >
+                            <Icon icon={Repeat} size={14} />
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-icon"
+                        title="Fechar painel do agente"
+                        onClick={closeAgentDock}
+                      >
+                        <Icon icon={X} size={14} />
+                      </button>
+                    </>
+                  }
+                  onLog={appendLog}
+                  onDocumentSaved={handleAgentDocumentSaved}
+                  onOpenChange={(change) => openAgentChange(dockRoot, change)}
+                  onBusyChange={(busy) =>
+                    setBusyAgentTabs((prev) => {
+                      if (prev.has(AGENT_DOCK_BUSY_KEY) === busy) return prev;
+                      const next = new Set(prev);
+                      if (busy) next.add(AGENT_DOCK_BUSY_KEY);
+                      else next.delete(AGENT_DOCK_BUSY_KEY);
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            </aside>
+          </>
+        )}
       </div>
+      <StatusBar
+        context={resolveStatusContext(activeTab, serverContext)}
+        showCursor={activeTab?.kind === "code"}
+        readOnly={activeTab ? effectiveReadOnly(activeTab, scopeRoots).readOnly : false}
+        readOnlyReason={activeTab ? effectiveReadOnly(activeTab, scopeRoots).reason : undefined}
+        compile={compileStatus}
+        agentBusy={busyAgentTabs.size > 0}
+        version={appVersion}
+        updateStatus={updateStatus}
+        onOpenOutput={() => setOutputOpen(true)}
+        onInstallUpdate={() => void window.electronAPI.updater.install()}
+      />
 
       {pendingCloseTab && (
         <div className="modal-overlay" onClick={() => setPendingCloseId(null)}>
@@ -1731,6 +3132,86 @@ function App() {
           </div>
         </div>
       )}
+
+      {pendingBulkCloseIds && (
+        <div className="modal-overlay" onClick={() => setPendingBulkCloseIds(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <h4>Fechar sem salvar?</h4>
+            <p>
+              {tabs.filter((tab) => pendingBulkCloseIds.includes(tab.id) && isDirty(tab)).length}{" "}
+              aba(s) com alterações não salvas serão fechadas. Fechar mesmo assim descarta essas
+              alterações.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  removeTabs(pendingBulkCloseIds);
+                  setPendingBulkCloseIds(null);
+                }}
+              >
+                Fechar sem salvar
+              </button>
+              <button type="button" onClick={() => setPendingBulkCloseIds(null)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tabMenu &&
+        (() => {
+          const menuTab = tabs.find((t) => t.id === tabMenu.tabId);
+          if (!menuTab) return null;
+          const canReveal = menuTab.kind === "code" && !!menuTab.connectionId && !!menuTab.docName;
+          const canCompare =
+            menuTab.kind === "code" &&
+            !!menuTab.connectionId &&
+            !!menuTab.namespace &&
+            canCompareDocument(
+              { connectionId: menuTab.connectionId, namespace: menuTab.namespace, docName: menuTab.docName },
+              scopeRoots,
+            );
+          const run = (action: () => void) => () => {
+            setTabMenu(null);
+            action();
+          };
+          return (
+            <ul
+              ref={tabMenuRef}
+              className="context-menu"
+              style={{ left: tabMenu.x, top: tabMenu.y }}
+              onContextMenu={(event) => event.preventDefault()}
+            >
+              <li onClick={run(() => closeTab(menuTab.id))}>Fechar</li>
+              <li onClick={run(() => closeTabs("others", menuTab.id))}>Fechar outras</li>
+              <li onClick={run(() => closeTabs("right", menuTab.id))}>Fechar à direita</li>
+              <li onClick={run(() => closeTabs("all", menuTab.id))}>Fechar todas</li>
+              <li
+                onClick={run(() => {
+                  void navigator.clipboard
+                    .writeText(menuTab.docName ?? menuTab.title)
+                    .catch(() => appendLog("Não foi possível copiar o nome da aba.", "warn"));
+                })}
+              >
+                Copiar nome
+              </li>
+              <li
+                className={canReveal ? undefined : "disabled"}
+                onClick={canReveal ? run(() => revealTabInExplorer(menuTab.id)) : undefined}
+              >
+                Revelar no explorador
+              </li>
+              <li
+                className={canCompare ? undefined : "disabled"}
+                onClick={canCompare ? run(() => compareTabWithRoot(menuTab)) : undefined}
+              >
+                Comparar com…
+              </li>
+            </ul>
+          );
+        })()}
 
       {pendingWindowClose && (
         <div className="modal-overlay" onClick={() => setPendingWindowClose(false)}>
@@ -1775,14 +3256,58 @@ function App() {
         />
       )}
 
+      {shortcutsOpen && (
+        <KeyboardShortcutsModal commands={commands} onClose={() => setShortcutsOpen(false)} />
+      )}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+      {workspacesOpen && <WorkspacesModal onClose={() => setWorkspacesOpen(false)} />}
+
+      {paletteOpen && (
+        <CommandPalette
+          commands={commands}
+          initialQuery={paletteInitialQuery}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {importXml && (
+        <ImportXmlModal
+          connectionId={importXml.connectionId}
+          namespace={importXml.namespace}
+          rootLabel={scopeLabelOf(importXml.connectionId, importXml.namespace)}
+          files={importXml.files}
+          appendLog={appendLog}
+          onImported={() =>
+            connectionsPanelRef.current?.refreshDocuments(importXml.connectionId, importXml.namespace)
+          }
+          onClose={() => setImportXml(null)}
+        />
+      )}
+
+      {rootPicker && (
+        <RootPickerModal
+          roots={rootPicker.roots}
+          labelOf={scopeLabelOf}
+          purpose={rootPicker.purpose}
+          onPick={settleRootPicker}
+          onCancel={() => settleRootPicker(null)}
+        />
+      )}
+
       {quickOpenOpen && (
         <QuickOpenClassModal
-          classNames={getKnownClasses()}
-          onOpen={(className) => {
+          roots={scopeRoots}
+          activeContext={getActiveServerContext()}
+          labelOf={scopeLabelOf}
+          onOpen={(entry) => {
             setQuickOpenOpen(false);
-            void openClassByName(className);
+            void openClassByName(entry.className, entry);
           }}
           onClose={() => setQuickOpenOpen(false)}
+          onSwitchToCommands={(rest) => {
+            setQuickOpenOpen(false);
+            openPalette(rest);
+          }}
         />
       )}
     </>

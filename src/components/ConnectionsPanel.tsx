@@ -1,24 +1,62 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { ConnectionProfile, AtelierDocNameEntry } from "../platform/types";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
-  buildDocumentTree,
-  collectFiles,
-  docParentPath,
-  parentPath,
-  rehomeDocName,
-  collectClassFiles,
-  type TreeFile,
-  type TreeFolder,
-  type TreeNode,
-} from "../utils/documentTree";
-import { isNoiseDocument } from "../utils/documentFilters";
-import { matchesGlob } from "../utils/glob";
-import { classSourceToExportXml, combineExportXml } from "../utils/classXmlExport";
-import { mapWithConcurrency } from "../utils/concurrency";
-import { setKnownClasses } from "../monaco/classIndex";
-import FileExplorer, { type FileExplorerHandle } from "./FileExplorer";
-import ExportClassesModal from "./ExportClassesModal";
+  Activity,
+  Braces,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  Copy,
+  FilePlus,
+  ArrowLeftRight,
+  Lock,
+  Pencil,
+  RefreshCw,
+  Server,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { Icon } from "./Icon";
+import type { ConnectionProfile } from "../platform/types";
+import { parseServerUrl } from "../utils/serverUrl";
+import ExplorerToolbar from "./ExplorerToolbar";
+import ImportStudioServersModal from "./ImportStudioServersModal";
+import RootExplorer, { type RootExplorerHandle } from "./RootExplorer";
 import SidebarSection from "./SidebarSection";
+import { ConnectionEnvTag } from "./EnvTag";
+import {
+  ENVIRONMENTS,
+  environmentColor,
+  environmentLabel,
+  getConnectionMeta,
+  isEnvironment,
+  removeConnectionMeta,
+  setConnectionMeta,
+  type Environment,
+} from "../utils/connectionMeta";
+import {
+  activeWorkspace,
+  addRoot,
+  getWorkspaces,
+  pruneConnections,
+  removeRoot,
+  updateRoot,
+  updateWorkspaces,
+  useWorkspaces,
+  type WorkspaceRoot,
+} from "../utils/workspaces";
+import {
+  findMatchingRoots,
+  orderForActive,
+  resolveActiveRootId,
+  rootHeaderLabel,
+} from "../utils/explorerRoots";
+import {
+  buildRootMenu,
+  flattenNamespaceItems,
+  type RootMenuAction,
+  type RootMenuItemId,
+} from "../utils/rootMenu";
 import SpecsPanel from "./SpecsPanel";
 import type { LogLevel } from "./OutputPanel";
 
@@ -33,10 +71,27 @@ interface ConnectionsPanelProps {
     newName: string,
   ) => void;
   onOpenApiTester?: (connectionId: string, namespace: string, docName: string) => void;
+  /** "Comparar com…" on a document; undefined hides the item (fewer than two workspace roots). */
+  onCompareDocument?: (connectionId: string, namespace: string, docName: string) => void;
   onOpenAgent?: (connectionId: string, namespace: string) => void;
   onOpenSpec?: (path: string, name: string, content: string) => void;
   onSpecDeleted?: (specPath: string) => void;
   onSpecRenamed?: (oldPath: string, newPath: string, newName: string) => void;
+  /** Document of the active editor tab; highlighted in the explorer when it belongs to the shown
+   * connection and namespace. */
+  activeDocument?: { connectionId: string; namespace: string; docName: string } | null;
+  /** Fired when the active connection, its namespace or the namespace list changes. */
+  onContextChange?: (context: ServerContextInfo | null) => void;
+  /** Which sections are visible. The others stay mounted (display: none) so state survives. */
+  view?: "explorer" | "servers" | "specs";
+}
+
+/** What the title bar's context chip shows; null when no connection is active. */
+export interface ServerContextInfo {
+  connectionId: string;
+  connectionName: string;
+  namespace: string;
+  namespaces: string[];
 }
 
 export interface ConnectionsPanelHandle {
@@ -49,14 +104,17 @@ export interface ConnectionsPanelHandle {
   /** Opens the multi-class export dialog, pre-selecting the given class names. Lets the editor menu
    * ("Exportar Classe como XML…") route through the same picker as every other export entry point. */
   openExportDialog: (initialDocNames: string[]) => void;
+  /** Opens the "Importar servidores do Studio" preview (reads the Windows registry). */
+  openStudioImport: () => void;
   /** Returns the currently connected server context (sidebar's active connection/namespace), or
    * null when no connection is active. Lets the Welcome page call things like "open class" and
    * "find in files" even when the active tab itself (the welcome tab) has no server context. */
   getActiveContext: () => { connectionId: string; namespace: string } | null;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** Reveals a document in the explorer tree (expands its folders, selects and scrolls to it).
+   * Returns false when the connection/namespace shown is not the document's, or it is not listed. */
+  revealDocument: (connectionId: string, namespace: string, docName: string) => boolean;
+  /** Switches the active namespace of the connected server (same as the sidebar's selector). */
+  changeNamespace: (namespace: string) => void;
 }
 
 const EMPTY_FORM = {
@@ -69,15 +127,10 @@ const EMPTY_FORM = {
   username: "_SYSTEM",
   namespace: "USER",
   password: "",
+  environment: "dev" as Environment,
+  /** Custom tag color ("" = use the environment default). Stored in connectionMeta, not the profile. */
+  color: "",
 };
-
-const CLASS_TEMPLATE = (fullName: string) => [
-  `Class ${fullName} Extends %RegisteredObject`,
-  "{",
-  "",
-  "}",
-  "",
-];
 
 const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProps>(
   function ConnectionsPanel(
@@ -87,10 +140,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onDocumentDeleted,
       onDocumentRenamed,
       onOpenApiTester,
+      onCompareDocument,
       onOpenAgent,
       onOpenSpec,
       onSpecDeleted,
       onSpecRenamed,
+      activeDocument = null,
+      onContextChange,
+      view = "explorer",
     }: ConnectionsPanelProps,
     ref,
   ) {
@@ -99,83 +156,77 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     const [connectionsCollapsed, setConnectionsCollapsed] = useState(false);
     const [specsCollapsed, setSpecsCollapsed] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
+    const [studioImportOpen, setStudioImportOpen] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
-    const [activeId, setActiveId] = useState<string | null>(null);
-    const [namespaces, setNamespaces] = useState<string[]>([]);
-    const [activeNamespace, setActiveNamespace] = useState<string>("");
-    const [allDocuments, setAllDocuments] = useState<AtelierDocNameEntry[]>([]);
+    const workspaceState = useWorkspaces();
+    const roots = activeWorkspace(workspaceState).roots;
+    const [requestedActiveRootId, setRequestedActiveRootId] = useState<string | null>(null);
+    const activeRootId = resolveActiveRootId(roots, requestedActiveRootId);
+    const activeRoot = roots.find((r) => r.id === activeRootId) ?? null;
+    // Roots currently expanded, and roots expanded at least once: those stay mounted (hidden when
+    // collapsed) so their documents, tree state and class index survive, while never-opened roots
+    // are not loaded at all.
+    const [openRoots, setOpenRoots] = useState<ReadonlySet<string>>(new Set());
+    const [visitedRoots, setVisitedRoots] = useState<ReadonlySet<string>>(new Set());
+    const [rootStatus, setRootStatus] = useState<
+      Record<string, { loading: boolean; error: string | null }>
+    >({});
+    const [namespacesByConnection, setNamespacesByConnection] = useState<Record<string, string[]>>({});
+    const [overlayHost, setOverlayHost] = useState<HTMLElement | null>(null);
     const [filter, setFilter] = useState("");
     const [showSystemFiles, setShowSystemFiles] = useState(false);
-    const [contextMenu, setContextMenu] = useState<{
-      x: number;
-      y: number;
-      node: TreeNode | null;
-      selectedNodes: TreeNode[];
-    } | null>(null);
-    const [newClassDialogOpen, setNewClassDialogOpen] = useState(false);
-    const [newClassName, setNewClassName] = useState("");
-    const [newFileDialogOpen, setNewFileDialogOpen] = useState(false);
-    const [newFileName, setNewFileName] = useState("");
-    const [exportDialogOpen, setExportDialogOpen] = useState(false);
-    const [exportInitial, setExportInitial] = useState<string[]>([]);
-    const [exportSession, setExportSession] = useState(0);
+    const [formTest, setFormTest] = useState<
+      { state: "testing" } | { state: "ok" | "error"; message: string } | null
+    >(null);
     const [connectingTo, setConnectingTo] = useState<string | null>(null);
-    const fileExplorerRef = useRef<FileExplorerHandle>(null);
+    const rootHandles = useRef(new Map<string, RootExplorerHandle>());
+    // Menu actions waiting for a root's RootExplorer to mount (the root was never expanded).
+    const pendingActions = useRef(new Map<string, RootMenuAction>());
+    const [rootMenu, setRootMenu] = useState<
+      { rootId: string; x: number; y: number; submenu: boolean } | null
+    >(null);
+    // Root whose first load ends the "Conectando…" overlay.
+    const pendingConnectRootRef = useRef<string | null>(null);
+    const namespaceRequests = useRef(new Map<string, Promise<string[]>>());
     const [confirmRequest, setConfirmRequest] = useState<{
       message: string;
       confirmLabel?: string;
       onConfirm: () => void;
     } | null>(null);
-    // Read by refreshDocuments below, which is exposed on the imperative handle and so can be called
-    // long after the render that created it — a ref keeps it seeing the current connection/namespace
-    // instead of whatever was active when the handle was first built.
-    const activeConnectionRef = useRef<{ id: string; namespace: string } | null>(null);
-    const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const availableClassNames = useMemo(
-      () => allDocuments.filter((doc) => doc.name.toLowerCase().endsWith(".cls")).map((doc) => doc.name),
-      [allDocuments],
-    );
+    // The imperative handle is built once and called long after the render that created it, so it
+    // reads the active root through a ref (updated synchronously on activation, and every render)
+    // and the roots through the workspace store, instead of closing over stale values.
+    const activeRootIdRef = useRef<string | null>(null);
+    activeRootIdRef.current = activeRootId;
+    const openRootsRef = useRef(openRoots);
+    openRootsRef.current = openRoots;
 
     const hasElectronAPI = typeof window.electronAPI !== "undefined";
-    activeConnectionRef.current =
-      activeId && activeNamespace ? { id: activeId, namespace: activeNamespace } : null;
-
-    const filteredDocuments = useMemo(
-      () =>
-        allDocuments.filter(
-          (doc) => (showSystemFiles || !isNoiseDocument(doc.name)) && matchesGlob(filter, doc.name),
-        ),
-      [allDocuments, filter, showSystemFiles],
-    );
-
-    // Rebuilding the tree is O(documents) and every render that skips this memo (e.g. opening a
-    // context menu, typing in the new-connection form) would otherwise redo it and hand FileExplorer a
-    // brand-new `nodes` array — even though nothing about the file list changed — which in turn forces
-    // its own memoized row-flattening to redo its work too. Keyed on filteredDocuments so it only
-    // recomputes when the visible document set actually changes.
-    const documentTree = useMemo(() => buildDocumentTree(filteredDocuments), [filteredDocuments]);
 
     useEffect(() => {
       if (!hasElectronAPI) return;
-      window.electronAPI.connections.list().then(setConnections);
+      window.electronAPI.connections.list().then((list) => {
+        setConnections(list);
+        updateWorkspaces((state) =>
+          pruneConnections(
+            state,
+            list.map((c) => c.id),
+          ),
+        );
+      });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-
-    useEffect(() => {
-      if (!contextMenu) return;
-      const close = () => setContextMenu(null);
-      window.addEventListener("click", close);
-      return () => window.removeEventListener("click", close);
-    }, [contextMenu]);
 
     async function refreshConnections() {
       setConnections(await window.electronAPI.connections.list());
     }
 
     async function saveConnection() {
-      const { password, ...profile } = form;
-      await window.electronAPI.connections.save(profile, password || undefined);
+      const { password, environment, color, ...profile } = form;
+      const saved = await window.electronAPI.connections.save(profile, password || undefined);
+      setConnectionMeta(saved.id, { environment, color: color || undefined });
       setForm(EMPTY_FORM);
+      setFormTest(null);
       setFormOpen(false);
       await refreshConnections();
       onLog(`Conexão "${profile.name || profile.host}" salva.`, "success");
@@ -183,12 +234,15 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
 
     async function performDeleteConnection(id: string) {
       await window.electronAPI.connections.delete(id);
-      if (activeId === id) {
-        setActiveId(null);
-        setAllDocuments([]);
-        setNamespaces([]);
-      }
-      await refreshConnections();
+      removeConnectionMeta(id);
+      const remaining = await window.electronAPI.connections.list();
+      setConnections(remaining);
+      updateWorkspaces((state) =>
+        pruneConnections(
+          state,
+          remaining.map((c) => c.id),
+        ),
+      );
     }
 
     function requestDeleteConnection(connection: ConnectionProfile) {
@@ -203,13 +257,63 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     }
 
     function editConnection(connection: ConnectionProfile) {
-      setForm({ ...connection, pathPrefix: connection.pathPrefix ?? "", password: "" });
+      const meta = getConnectionMeta(connection.id);
+      setForm({
+        ...connection,
+        pathPrefix: connection.pathPrefix ?? "",
+        password: "",
+        environment: meta?.environment ?? "dev",
+        color: meta?.color ?? "",
+      });
+      setFormTest(null);
       setFormOpen(true);
     }
 
     function newConnection() {
       setForm(EMPTY_FORM);
+      setFormTest(null);
       setFormOpen(true);
+    }
+
+    /** Opens the form pre-filled with a copy of the connection (no id, so saving creates a new one).
+     * The password lives in the OS keychain and isn't readable here, so it must be typed again. */
+    function duplicateConnection(connection: ConnectionProfile) {
+      setForm({
+        ...connection,
+        id: undefined,
+        name: `${connection.name || connection.host} (cópia)`,
+        pathPrefix: connection.pathPrefix ?? "",
+        password: "",
+        environment: getConnectionMeta(connection.id)?.environment ?? "dev",
+        color: getConnectionMeta(connection.id)?.color ?? "",
+      });
+      setFormTest(null);
+      setFormOpen(true);
+    }
+
+    /** The backend only tests saved connections (by id), so this saves the form's current values
+     * first, then tests. A new connection gets its id here, so a later "Salvar" updates it instead of
+     * creating a duplicate. */
+    async function testFormConnection() {
+      setFormTest({ state: "testing" });
+      try {
+        const { password, environment, color, ...profile } = form;
+        const saved = await window.electronAPI.connections.save(profile, password || undefined);
+        setConnectionMeta(saved.id, { environment, color: color || undefined });
+        setForm((current) => ({ ...current, id: saved.id, password: "" }));
+        await refreshConnections();
+        const info = await window.electronAPI.atelier.test(saved.id);
+        setFormTest({ state: "ok", message: `Conexão OK: servidor ${info.version} (API v${info.api})` });
+      } catch (error) {
+        setFormTest({ state: "error", message: (error as Error).message });
+      }
+    }
+
+    function handleHostPaste(event: React.ClipboardEvent<HTMLInputElement>) {
+      const parsed = parseServerUrl(event.clipboardData.getData("text"));
+      if (!parsed) return;
+      event.preventDefault();
+      setForm((current) => ({ ...current, ...parsed }));
     }
 
     async function testConnection(id: string) {
@@ -222,345 +326,511 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       }
     }
 
-    async function loadDocuments(id: string, namespace: string) {
-      onLog(`Listando arquivos em ${namespace}…`);
-      try {
-        const docs = await window.electronAPI.atelier.listDocuments(id, namespace);
-        setAllDocuments(docs);
-        setKnownClasses(
-          docs
-            .filter((doc) => doc.name.toLowerCase().endsWith(".cls"))
-            .map((doc) => doc.name.replace(/\.cls$/i, "")),
-        );
-        onLog(
-          docs.length
-            ? `${docs.length} arquivo(s) encontrado(s) em ${namespace}.`
-            : `Nenhum arquivo encontrado em ${namespace}.`,
-        );
-      } catch (error) {
-        onLog(`Erro ao listar arquivos: ${(error as Error).message}`, "error");
-        setAllDocuments([]);
+    /** The active workspace's roots, read from the store (never stale, unlike a render closure). */
+    function currentRoots(): WorkspaceRoot[] {
+      return activeWorkspace(getWorkspaces()).roots;
+    }
+
+    function currentActiveRoot(): WorkspaceRoot | null {
+      const list = currentRoots();
+      const id = resolveActiveRootId(list, activeRootIdRef.current);
+      return list.find((r) => r.id === id) ?? null;
+    }
+
+    function activeHandle(): RootExplorerHandle | undefined {
+      const root = currentActiveRoot();
+      return root ? rootHandles.current.get(root.id) : undefined;
+    }
+
+    function activateRoot(rootId: string) {
+      activeRootIdRef.current = rootId;
+      setRequestedActiveRootId(rootId);
+    }
+
+    function expandRoot(rootId: string) {
+      setOpenRoots((current) => (current.has(rootId) ? current : new Set(current).add(rootId)));
+      setVisitedRoots((current) => (current.has(rootId) ? current : new Set(current).add(rootId)));
+    }
+
+    function toggleRoot(rootId: string) {
+      if (openRootsRef.current.has(rootId)) {
+        setOpenRoots((current) => {
+          const next = new Set(current);
+          next.delete(rootId);
+          return next;
+        });
+      } else {
+        expandRoot(rootId);
       }
     }
 
-    useEffect(() => {
-      return () => {
-        if (refreshDebounceRef.current) clearTimeout(refreshDebounceRef.current);
-      };
-    }, []);
+    /** Namespaces of a connection, fetched once and cached; concurrent callers share one request. */
+    function ensureNamespaces(connectionId: string): Promise<string[]> {
+      const pending = namespaceRequests.current.get(connectionId);
+      if (pending) return pending;
+      const request = window.electronAPI.atelier
+        .listNamespaces(connectionId)
+        .then((list) => {
+          setNamespacesByConnection((current) => ({ ...current, [connectionId]: list }));
+          return list;
+        })
+        .catch((error) => {
+          // Forget the failure so a later activation can retry; the effect below does not loop.
+          namespaceRequests.current.delete(connectionId);
+          onLog(`Erro ao listar namespaces: ${(error as Error).message}`, "error");
+          return [] as string[];
+        });
+      namespaceRequests.current.set(connectionId, request);
+      return request;
+    }
 
     useImperativeHandle(
       ref,
       () => ({
         refreshDocuments(connectionId: string, namespace: string) {
-          const current = activeConnectionRef.current;
-          if (!current || current.id !== connectionId || current.namespace !== namespace) return;
-          if (refreshDebounceRef.current) clearTimeout(refreshDebounceRef.current);
-          refreshDebounceRef.current = setTimeout(() => {
-            refreshDebounceRef.current = null;
-            void loadDocuments(connectionId, namespace);
-          }, 300);
+          for (const root of findMatchingRoots(currentRoots(), connectionId, namespace)) {
+            rootHandles.current.get(root.id)?.refresh();
+          }
         },
         getActiveContext() {
-          const current = activeConnectionRef.current;
-          return current ? { connectionId: current.id, namespace: current.namespace } : null;
+          const root = currentActiveRoot();
+          return root ? { connectionId: root.connectionId, namespace: root.namespace } : null;
+        },
+        revealDocument(connectionId: string, namespace: string, docName: string) {
+          const matches = orderForActive(
+            findMatchingRoots(currentRoots(), connectionId, namespace),
+            activeRootIdRef.current,
+          );
+          for (const root of matches) {
+            const handle = rootHandles.current.get(root.id);
+            if (handle && openRootsRef.current.has(root.id) && handle.reveal(docName)) return true;
+          }
+          // Matching root that is collapsed: expand it, then reveal once it has laid out.
+          const collapsed = matches.find(
+            (root) => rootHandles.current.has(root.id) && !openRootsRef.current.has(root.id),
+          );
+          if (collapsed) {
+            expandRoot(collapsed.id);
+            setTimeout(() => rootHandles.current.get(collapsed.id)?.reveal(docName), 50);
+            return true;
+          }
+          return false;
+        },
+        changeNamespace(namespace: string) {
+          changeNamespace(namespace);
         },
         openExportDialog(initialDocNames: string[]) {
-          setExportInitial(initialDocNames);
-          setExportSession((session) => session + 1);
-          setExportDialogOpen(true);
+          activeHandle()?.openExportDialog(initialDocNames);
+        },
+        openStudioImport() {
+          setStudioImportOpen(true);
         },
       }),
       [],
     );
 
+    // The active root is always expanded (and so loaded) when it becomes active.
+    useEffect(() => {
+      if (activeRootId) expandRoot(activeRootId);
+    }, [activeRootId]);
+
+    // The chip and the namespace selector need the active connection's namespaces.
+    const activeConnectionId = activeRoot?.connectionId ?? null;
+    useEffect(() => {
+      if (activeConnectionId && hasElectronAPI) void ensureNamespaces(activeConnectionId);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeConnectionId]);
+
+    const activeNamespace = activeRoot?.namespace ?? "";
+    const activeNamespaces = activeConnectionId ? (namespacesByConnection[activeConnectionId] ?? []) : [];
+
+    useEffect(() => {
+      const connection = activeConnectionId
+        ? connections.find((c) => c.id === activeConnectionId)
+        : undefined;
+      onContextChange?.(
+        connection && activeNamespace
+          ? {
+              connectionId: connection.id,
+              connectionName: connection.name || `${connection.host}:${connection.port}`,
+              namespace: activeNamespace,
+              namespaces: activeNamespaces,
+            }
+          : null,
+      );
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeConnectionId, activeNamespace, namespacesByConnection, connections]);
+
+    // The sidebar owns the connection state, so when it unmounts the context is gone.
+    useEffect(() => () => onContextChange?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    /** Connecting = adding (or re-activating) the connection's root in the active workspace. */
     async function connect(connection: ConnectionProfile) {
       const label = connection.name || `${connection.host}:${connection.port}`;
-      setActiveId(connection.id);
-      setAllDocuments([]);
       setExplorerCollapsed(false);
       setConnectionsCollapsed(true);
       setConnectingTo(label);
       onLog(`Conectando a "${label}"…`);
       try {
         const availableNamespaces = await window.electronAPI.atelier.listNamespaces(connection.id);
-        setNamespaces(availableNamespaces);
+        setNamespacesByConnection((current) => ({ ...current, [connection.id]: availableNamespaces }));
         const namespace = availableNamespaces.includes(connection.namespace)
           ? connection.namespace
           : availableNamespaces[0];
-        setActiveNamespace(namespace);
         onLog(`Conectado. Namespaces disponíveis: ${availableNamespaces.join(", ")}.`, "success");
-        await loadDocuments(connection.id, namespace);
+        if (!namespace) {
+          setConnectingTo(null);
+          return;
+        }
+        const workspaceId = activeWorkspace(getWorkspaces()).id;
+        const find = () => findMatchingRoots(currentRoots(), connection.id, namespace)[0];
+        if (!find()) {
+          updateWorkspaces((state) =>
+            addRoot(state, workspaceId, { connectionId: connection.id, namespace }),
+          );
+        }
+        const root = find();
+        if (!root) {
+          setConnectingTo(null);
+          return;
+        }
+        // The overlay stays up until this root's (re)load settles (see handleRootLoadSettled).
+        pendingConnectRootRef.current = root.id;
+        activateRoot(root.id);
+        expandRoot(root.id);
+        // Already mounted (reconnecting): reload it. Otherwise mounting does the first load.
+        rootHandles.current.get(root.id)?.refresh(true);
       } catch (error) {
         onLog(`Erro ao conectar: ${(error as Error).message}`, "error");
-      } finally {
         setConnectingTo(null);
       }
     }
 
-    function changeNamespace(namespace: string) {
-      setActiveNamespace(namespace);
-      if (activeId) void loadDocuments(activeId, namespace);
+    function handleRootLoadSettled(rootId: string) {
+      if (pendingConnectRootRef.current !== rootId) return;
+      pendingConnectRootRef.current = null;
+      setConnectingTo(null);
     }
 
-    async function openDocument(name: string) {
-      if (!activeId || !activeNamespace) return;
-      onLog(`Abrindo ${name}…`);
-      try {
-        const doc = await window.electronAPI.atelier.getDocument(activeId, activeNamespace, name);
-        onOpenDocument(activeId, activeNamespace, name, doc.content.join("\n"));
-      } catch (error) {
-        onLog(`Erro ao abrir ${name}: ${(error as Error).message}`, "error");
-      }
-    }
-
-    function openNewClassDialog(prefix = "") {
-      setNewClassName(prefix);
-      setNewClassDialogOpen(true);
-    }
-
-    async function submitNewClass() {
-      if (!activeId || !activeNamespace || !newClassName.trim()) return;
-      const fullName = newClassName.trim().replace(/\.cls$/i, "");
-      const docName = `${fullName}.cls`;
-      setNewClassDialogOpen(false);
-      setNewClassName("");
-      onLog(`Criando ${docName}…`);
-      try {
-        const template = CLASS_TEMPLATE(fullName);
-        await window.electronAPI.atelier.saveDocument(activeId, activeNamespace, docName, template);
-        onLog(`${docName} criado.`, "success");
-        await loadDocuments(activeId, activeNamespace);
-        onOpenDocument(activeId, activeNamespace, docName, template.join("\n"));
-      } catch (error) {
-        onLog(`Erro ao criar ${docName}: ${(error as Error).message}`, "error");
-      }
-    }
-
-    function openNewFileDialog(prefix = "") {
-      setNewFileName(prefix);
-      setNewFileDialogOpen(true);
-    }
-
-    /** Unlike classes, a generic document (markdown notes, plain text, …) has no fixed extension or
-     * package convention to fill in for the user — they type the whole thing, "/" and all, the same
-     * way non-.cls docs are already addressed everywhere else (see splitSegments in
-     * documentTree.ts), and this just saves it empty for them to start writing in. */
-    async function submitNewFile() {
-      if (!activeId || !activeNamespace) return;
-      const docName = newFileName.trim();
-      if (!docName) return;
-      const lastSegment = docName.slice(docName.lastIndexOf("/") + 1);
-      if (!lastSegment.includes(".")) {
-        onLog(`"${docName}" precisa de uma extensão (ex: "notas.md").`, "error");
+    /** Switches a root (the active one by default) to another namespace of its connection. */
+    function changeNamespace(namespace: string, rootId?: string) {
+      const workspace = activeWorkspace(getWorkspaces());
+      const root = rootId ? currentRoots().find((r) => r.id === rootId) : currentActiveRoot();
+      if (!root || !namespace) return;
+      if (namespace === root.namespace) {
+        // Same namespace: no prop change to trigger a load, so reload explicitly (as before).
+        rootHandles.current.get(root.id)?.refresh(true);
         return;
       }
-      setNewFileDialogOpen(false);
-      setNewFileName("");
-      onLog(`Criando ${docName}…`);
-      try {
-        await window.electronAPI.atelier.saveDocument(activeId, activeNamespace, docName, [""]);
-        onLog(`${docName} criado.`, "success");
-        await loadDocuments(activeId, activeNamespace);
-        onOpenDocument(activeId, activeNamespace, docName, "");
-      } catch (error) {
-        onLog(`Erro ao criar ${docName}: ${(error as Error).message}`, "error");
+      const next = updateWorkspaces((state) =>
+        updateRoot(state, workspace.id, root.id, { namespace }),
+      );
+      const nextRoots = activeWorkspace(next).roots;
+      if (nextRoots.find((r) => r.id === root.id)?.namespace === namespace) return;
+      // Refused: another root already shows that namespace of this connection. Go to it instead.
+      const existing = findMatchingRoots(nextRoots, root.connectionId, namespace)[0];
+      if (existing) {
+        activateRoot(existing.id);
+        onLog(`O namespace ${namespace} já está aberto como outra raiz; ela foi ativada.`);
       }
     }
 
-    function handleContextMenu(event: React.MouseEvent) {
+    /** Right-click on the blank area of a root: that root's own menu. */
+    function handleRootContextMenu(rootId: string, event: React.MouseEvent<HTMLDivElement>) {
+      // Events from the root's portaled dialogs still bubble here through the React tree.
+      if (!event.currentTarget.contains(event.target as Node)) return;
       event.preventDefault();
-      setContextMenu({ x: event.clientX, y: event.clientY, node: null, selectedNodes: [] });
+      activateRoot(rootId);
+      rootHandles.current.get(rootId)?.openContextMenu(event.clientX, event.clientY);
     }
 
-    function handleNodeContextMenu(
-      node: TreeNode,
-      x: number,
-      y: number,
-      selectedNodes: TreeNode[],
-    ) {
-      setContextMenu({ x, y, node, selectedNodes });
+    function runHandleAction(handle: RootExplorerHandle, action: RootMenuAction) {
+      if (action === "refresh") handle.refresh(true);
+      else if (action === "newFile") handle.openNewFileDialog();
+      else if (action === "newClass") handle.openNewClassDialog();
+      else handle.openExportDialog([]);
     }
 
-    function requestRename(node: TreeNode) {
-      setContextMenu(null);
-      fileExplorerRef.current?.startRename(node);
-    }
-
-    /** Renames a single document on the server (get → fix Class decl line if present → save →
-     * compile → delete old). Shared by leaf renames (F2 on a file) and every file swept up by a
-     * folder rename or a drag-and-drop move — those are just this, run once per affected file. */
-    async function renameOneDocument(oldDocName: string, newDocName: string): Promise<boolean> {
-      if (!activeId || !activeNamespace) return false;
-      if (newDocName === oldDocName) return true;
-      if (newDocName.toLowerCase() === oldDocName.toLowerCase()) {
-        // IRIS resolves class/routine names case-insensitively, so "renaming" to a name that only
-        // differs in letter case doesn't create a separate document — the save silently lands back
-        // on the same existing one (confirmed: this previously corrupted the class's own declaration
-        // line without ever creating the "new" name, then failed to compile it). Refuse instead of
-        // risking that half-done state.
-        onLog(
-          `Não é possível renomear "${oldDocName}" para "${newDocName}": o IRIS não diferencia maiúsculas de minúsculas em nomes de classes/rotinas, então isso não conta como um nome novo. Escolha um nome que difira em mais que a capitalização.`,
-          "error",
-        );
-        return false;
+    /** Runs a handle action on a root, expanding it first; if it isn't mounted yet the action waits
+     * for the mount (see the ref callback in renderRoot). */
+    function runRootAction(rootId: string, action: RootMenuAction) {
+      const handle = rootHandles.current.get(rootId);
+      expandRoot(rootId);
+      if (handle) {
+        runHandleAction(handle, action);
+      } else {
+        pendingActions.current.set(rootId, action);
       }
-      onLog(`Renomeando ${oldDocName} para ${newDocName}…`);
-      try {
-        const doc = await window.electronAPI.atelier.getDocument(
-          activeId,
-          activeNamespace,
-          oldDocName,
+    }
+
+    /** Called when a root's RootExplorer mounts. Mounting already loads, so "refresh" is dropped. */
+    function consumePendingAction(rootId: string, handle: RootExplorerHandle) {
+      const action = pendingActions.current.get(rootId);
+      if (!action) return;
+      pendingActions.current.delete(rootId);
+      if (action === "refresh") return;
+      setTimeout(() => runHandleAction(handle, action), 0);
+    }
+
+    function openRootMenu(rootId: string, x: number, y: number) {
+      const root = currentRoots().find((r) => r.id === rootId);
+      if (!root) return;
+      activateRoot(rootId);
+      setRootMenu({ rootId, x, y, submenu: false });
+      if (hasElectronAPI) void ensureNamespaces(root.connectionId);
+    }
+
+    function performRemoveRoot(rootId: string) {
+      const workspace = activeWorkspace(getWorkspaces());
+      updateWorkspaces((state) => removeRoot(state, workspace.id, rootId));
+      pendingActions.current.delete(rootId);
+      rootHandles.current.delete(rootId);
+      const without = <T,>(set: ReadonlySet<T>, value: T) => {
+        if (!set.has(value)) return set;
+        const next = new Set(set);
+        next.delete(value);
+        return next;
+      };
+      setOpenRoots((current) => without(current, rootId));
+      setVisitedRoots((current) => without(current, rootId));
+      setRootStatus((current) => {
+        if (!(rootId in current)) return current;
+        const { [rootId]: _removed, ...rest } = current;
+        return rest;
+      });
+      if (pendingConnectRootRef.current === rootId) {
+        pendingConnectRootRef.current = null;
+        setConnectingTo(null);
+      }
+    }
+
+    function handleRootMenuItem(root: WorkspaceRoot, id: RootMenuItemId) {
+      setRootMenu(null);
+      if (id === "readOnly") {
+        const workspace = activeWorkspace(getWorkspaces());
+        updateWorkspaces((state) =>
+          updateRoot(state, workspace.id, root.id, { readOnly: !root.readOnly }),
         );
-        let lines = doc.content;
-        if (oldDocName.toLowerCase().endsWith(".cls")) {
-          const oldFullName = oldDocName.replace(/\.cls$/i, "");
-          const newFullName = newDocName.replace(/\.cls$/i, "");
-          const declIndex = lines.findIndex((line) => /^\s*Class\s+/i.test(line));
-          if (declIndex >= 0) {
-            lines = [...lines];
-            lines[declIndex] = lines[declIndex].replace(
-              new RegExp(escapeRegExp(oldFullName)),
-              newFullName,
+      } else if (id === "remove") {
+        performRemoveRoot(root.id);
+      } else if (id !== "namespace") {
+        runRootAction(root.id, id);
+      }
+    }
+
+    // The root menu closes on any outside click and on Esc.
+    useEffect(() => {
+      if (!rootMenu) return;
+      const close = () => setRootMenu(null);
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setRootMenu(null);
+      };
+      window.addEventListener("click", close);
+      window.addEventListener("keydown", onKey);
+      return () => {
+        window.removeEventListener("click", close);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [rootMenu]);
+
+    function renderRootMenu() {
+      if (!rootMenu) return null;
+      const root = roots.find((r) => r.id === rootMenu.rootId);
+      if (!root) return null;
+      const connection = connections.find((c) => c.id === root.connectionId);
+      const { missing } = rootHeaderLabel(root, connection);
+      const known = namespacesByConnection[root.connectionId];
+      const items = buildRootMenu({
+        root,
+        missing,
+        namespaces: known ?? [],
+        loading: known === undefined,
+      });
+      const icons: Record<RootMenuItemId, typeof Check> = {
+        refresh: RefreshCw,
+        newFile: FilePlus,
+        newClass: Braces,
+        export: Upload,
+        namespace: ArrowLeftRight,
+        readOnly: Lock,
+        remove: Trash2,
+      };
+      const left = Math.max(0, Math.min(rootMenu.x, window.innerWidth - 190));
+      const top = Math.max(0, Math.min(rootMenu.y, window.innerHeight - 230));
+      return (
+        <ul
+          className="context-menu"
+          role="menu"
+          style={{ left, top }}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {items.map((item) => {
+            const separatorBefore = item.id === "readOnly" || item.id === "remove";
+            const checkIcon = item.checked !== undefined;
+            return (
+              <li
+                key={item.id}
+                role={checkIcon ? "menuitemcheckbox" : "menuitem"}
+                aria-checked={checkIcon ? item.checked : undefined}
+                aria-haspopup={item.submenu ? "menu" : undefined}
+                className={`${item.disabled ? "disabled" : ""}${item.submenu ? " has-submenu" : ""}${separatorBefore ? " separator-before" : ""}`}
+                onMouseEnter={() =>
+                  setRootMenu((current) =>
+                    current && current.submenu !== !!item.submenu && !item.disabled
+                      ? { ...current, submenu: !!item.submenu }
+                      : current,
+                  )
+                }
+                onClick={(event) => {
+                  if (item.submenu) {
+                    event.stopPropagation();
+                    setRootMenu((current) => current && { ...current, submenu: true });
+                    return;
+                  }
+                  handleRootMenuItem(root, item.id);
+                }}
+              >
+                <span className="menu-icon">
+                  {checkIcon ? (
+                    item.checked ? <Icon icon={Check} size={14} /> : null
+                  ) : (
+                    <Icon icon={icons[item.id]} size={14} />
+                  )}
+                </span>
+                {item.label}
+                {item.submenu && (
+                  <span className="menu-submenu-arrow">
+                    <Icon icon={ChevronRight} size={12} />
+                  </span>
+                )}
+                {item.submenu && rootMenu.submenu && !item.disabled && (
+                  <ul className="context-menu context-submenu" role="menu">
+                    {flattenNamespaceItems({
+                      namespaces: known ?? [],
+                      current: root.namespace,
+                      loading: known === undefined,
+                    }).map((ns) => (
+                      <li
+                        key={ns.id}
+                        role="menuitemradio"
+                        aria-checked={ns.checked}
+                        className={ns.disabled ? "disabled" : undefined}
+                        onClick={() => {
+                          setRootMenu(null);
+                          if (ns.namespace) changeNamespace(ns.namespace, root.id);
+                        }}
+                      >
+                        <span className="menu-icon">
+                          {ns.checked ? <Icon icon={Check} size={14} /> : null}
+                        </span>
+                        {ns.label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
             );
-          }
-        }
-        await window.electronAPI.atelier.saveDocument(activeId, activeNamespace, newDocName, lines);
-        const output = await window.electronAPI.atelier.compile(activeId, activeNamespace, [
-          newDocName,
-        ]);
-        output.forEach((line) => onLog(line, "info"));
-        await window.electronAPI.atelier.deleteDocument(activeId, activeNamespace, oldDocName);
-        onDocumentRenamed?.(activeId, activeNamespace, oldDocName, newDocName);
-        onLog(`${oldDocName} renomeado para ${newDocName}.`, "success");
-        return true;
-      } catch (error) {
-        onLog(`Erro ao renomear ${oldDocName}: ${(error as Error).message}`, "error");
-        return false;
-      }
-    }
-
-    /** Renames every file under a moved/renamed folder, then reloads the tree once at the end. */
-    async function renameBatch(pairs: { oldDocName: string; newDocName: string }[], label: string) {
-      if (!activeId || !activeNamespace) return;
-      const toRename = pairs.filter((pair) => pair.oldDocName !== pair.newDocName);
-      if (toRename.length === 0) return;
-      onLog(`Movendo ${label}: ${toRename.length} arquivo(s)…`);
-      let okCount = 0;
-      for (const { oldDocName, newDocName } of toRename) {
-        if (await renameOneDocument(oldDocName, newDocName)) okCount++;
-      }
-      await loadDocuments(activeId, activeNamespace);
-      onLog(
-        `${label}: ${okCount}/${toRename.length} arquivo(s) movido(s).`,
-        okCount === toRename.length ? "success" : "error",
+          })}
+        </ul>
       );
     }
 
-    async function handleRename(node: TreeNode, newValue: string) {
-      if (!activeId || !activeNamespace) return;
-      if (node.type === "file") {
-        const ext = node.name.includes(".") ? node.name.slice(node.name.lastIndexOf(".") + 1) : "";
-        let newLeaf = newValue;
-        if (ext && !newLeaf.toLowerCase().endsWith(`.${ext.toLowerCase()}`))
-          newLeaf = `${newLeaf}.${ext}`;
-        const prefix = node.docName.slice(0, node.docName.length - node.name.length);
-        const newDocName = `${prefix}${newLeaf}`;
-        if (await renameOneDocument(node.docName, newDocName))
-          await loadDocuments(activeId, activeNamespace);
-      } else {
-        const parent = parentPath(node.path);
-        const newFolderPath = parent ? `${parent}.${newValue}` : newValue;
-        const pairs = collectFiles(node).map((file) => ({
-          oldDocName: file.docName,
-          newDocName: rehomeDocName(file.docName, node.path, newFolderPath),
-        }));
-        await renameBatch(pairs, `pasta "${node.name}"`);
-      }
-    }
-
-    async function handleMove(source: TreeNode, target: TreeFolder | null) {
-      if (!activeId || !activeNamespace) return;
-      if (source.type === "folder") {
-        const newFolderPath = target ? `${target.path}.${source.name}` : source.name;
-        if (newFolderPath === source.path) return;
-        const pairs = collectFiles(source).map((file) => ({
-          oldDocName: file.docName,
-          newDocName: rehomeDocName(file.docName, source.path, newFolderPath),
-        }));
-        await renameBatch(pairs, `pasta "${source.name}"`);
-      } else {
-        const oldPrefixPath = docParentPath(source.docName);
-        const newPrefixPath = target ? target.path : "";
-        if (newPrefixPath === oldPrefixPath) return;
-        const newDocName = rehomeDocName(source.docName, oldPrefixPath, newPrefixPath);
-        if (await renameOneDocument(source.docName, newDocName))
-          await loadDocuments(activeId, activeNamespace);
-      }
-    }
-
-    function requestDelete(node: TreeFile) {
-      setContextMenu(null);
-      if (!activeId || !activeNamespace) return;
-      const connectionId = activeId;
-      const namespace = activeNamespace;
-      setConfirmRequest({
-        message: `Excluir "${node.docName}"? Esta ação não pode ser desfeita.`,
-        confirmLabel: "Excluir",
-        onConfirm: () => {
-          setConfirmRequest(null);
-          void performDelete(connectionId, namespace, node);
-        },
-      });
-    }
-
-    async function performDelete(connectionId: string, namespace: string, node: TreeFile) {
-      onLog(`Excluindo ${node.docName}…`);
-      try {
-        await window.electronAPI.atelier.deleteDocument(connectionId, namespace, node.docName);
-        await loadDocuments(connectionId, namespace);
-        onDocumentDeleted?.(connectionId, namespace, node.docName);
-        onLog(`${node.docName} excluído.`, "success");
-      } catch (error) {
-        onLog(`Erro ao excluir ${node.docName}: ${(error as Error).message}`, "error");
-      }
-    }
-
-    function openExportDialog(initial: string[]) {
-      setExportInitial(initial);
-      setExportSession((session) => session + 1);
-      setExportDialogOpen(true);
-    }
-
-    function openExportDialogForNodes(nodes: TreeNode[]) {
-      setContextMenu(null);
-      openExportDialog(collectClassFiles(nodes).map((file) => file.docName));
-    }
-
-    async function exportDocNamesAsXml(docNames: string[]) {
-      if (!activeId || !activeNamespace) return;
-      if (docNames.length === 0) {
-        onLog("Nenhuma classe .cls encontrada na seleção.", "error");
-        return;
-      }
-      onLog(`Exportando ${docNames.length} classe(s) como XML…`);
-      try {
-        const xmls: string[] = new Array(docNames.length);
-        let firstClassName = "";
-        await mapWithConcurrency(docNames, 4, async (docName, index) => {
-          const doc = await window.electronAPI.atelier.getDocument(activeId, activeNamespace, docName);
-          const { xml, className } = classSourceToExportXml(doc.content);
-          xmls[index] = xml;
-          if (index === 0) firstClassName = className;
-        });
-        const combined = docNames.length === 1 ? xmls[0] : combineExportXml(xmls);
-        const suggestedName = docNames.length === 1 ? `${firstClassName}.cls.xml` : "Export.xml";
-        const savedPath = await window.electronAPI.files.saveText(suggestedName, combined);
-        if (savedPath)
-          onLog(`${docNames.length} classe(s) exportada(s) para ${savedPath}.`, "success");
-      } catch (error) {
-        onLog(`Erro ao exportar: ${(error as Error).message}`, "error");
-      }
+    function renderRoot(root: WorkspaceRoot) {
+      const connection = connections.find((c) => c.id === root.connectionId);
+      const { text, missing } = rootHeaderLabel(root, connection);
+      const open = openRoots.has(root.id);
+      const status = rootStatus[root.id];
+      return (
+        <section
+          key={root.id}
+          className={`explorer-root${root.id === activeRootId ? " active" : ""}${open ? " open" : ""}`}
+          onMouseDownCapture={() => activateRoot(root.id)}
+          onFocusCapture={() => activateRoot(root.id)}
+        >
+          <div
+            className={`explorer-root-header${missing ? " missing" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={open}
+            title={missing ? `Conexão ${root.connectionId} não existe mais` : text}
+            onClick={() => toggleRoot(root.id)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openRootMenu(root.id, event.clientX, event.clientY);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                toggleRoot(root.id);
+              } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                event.preventDefault();
+                const rect = event.currentTarget.getBoundingClientRect();
+                openRootMenu(root.id, rect.left, rect.bottom);
+              }
+            }}
+          >
+            <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
+            <span className="explorer-root-title">{text}</span>
+            {root.readOnly && (
+              <span className="explorer-root-lock" title="Só leitura" aria-label="Só leitura">
+                <Icon icon={Lock} size={11} />
+              </span>
+            )}
+            <ConnectionEnvTag connectionId={root.connectionId} />
+            {status?.loading && (
+              <span className="explorer-root-status" title="Carregando…" aria-label="Carregando">
+                …
+              </span>
+            )}
+            {status?.error && !status.loading && (
+              <span className="explorer-root-status error" title={status.error} aria-label="Erro">
+                !
+              </span>
+            )}
+          </div>
+          {visitedRoots.has(root.id) && (
+            <div
+              className="explorer-root-body"
+              hidden={!open}
+              onContextMenu={(event) => handleRootContextMenu(root.id, event)}
+            >
+              <RootExplorer
+                ref={(handle) => {
+                  if (handle) {
+                    rootHandles.current.set(root.id, handle);
+                    consumePendingAction(root.id, handle);
+                  } else rootHandles.current.delete(root.id);
+                }}
+                connectionId={root.connectionId}
+                namespace={root.namespace}
+                filter={filter}
+                showSystemFiles={showSystemFiles}
+                activeDocument={activeDocument}
+                overlayHost={overlayHost}
+                onOpenDocument={(connectionId, namespace, name, content) => {
+                  activateRoot(root.id);
+                  onOpenDocument(connectionId, namespace, name, content);
+                }}
+                onLog={onLog}
+                onDocumentDeleted={onDocumentDeleted}
+                onDocumentRenamed={onDocumentRenamed}
+                onOpenApiTester={onOpenApiTester}
+                onCompareDocument={onCompareDocument}
+                onOpenAgent={onOpenAgent}
+                onLoadSettled={() => handleRootLoadSettled(root.id)}
+                onStatusChange={(next) =>
+                  setRootStatus((current) => {
+                    const previous = current[root.id];
+                    return previous?.loading === next.loading && previous.error === next.error
+                      ? current
+                      : { ...current, [root.id]: next };
+                  })
+                }
+              />
+            </div>
+          )}
+        </section>
+      );
     }
 
     if (!hasElectronAPI) {
@@ -575,77 +845,88 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     }
 
     return (
-      <div className="sidebar">
+      <div className="sidebar" ref={setOverlayHost}>
+        <div className="sidebar-view" hidden={view !== "explorer"}>
         <SidebarSection
           title="Explorador"
           collapsed={explorerCollapsed}
           onToggleCollapsed={() => setExplorerCollapsed((value) => !value)}
           actions={
-            activeId ? (
+            activeRoot ? (
               <>
-                <button type="button" onClick={() => openNewClassDialog()} title="Nova classe">
-                  🧩+
+                <button type="button" onClick={() => activeHandle()?.openNewClassDialog()} title="Nova classe" aria-label="Nova classe">
+                  <Icon icon={Braces} />
                 </button>
-                <button type="button" onClick={() => openNewFileDialog()} title="Novo arquivo">
-                  📄+
+                <button type="button" onClick={() => activeHandle()?.openNewFileDialog()} title="Novo arquivo" aria-label="Novo arquivo">
+                  <Icon icon={FilePlus} />
                 </button>
                 <button
                   type="button"
-                  onClick={() => openExportDialog([])}
+                  onClick={() => activeHandle()?.openExportDialog([])}
                   title="Exportar classes como XML…"
+                  aria-label="Exportar classes como XML"
                 >
-                  📤
+                  <Icon icon={Upload} />
                 </button>
               </>
             ) : undefined
           }
         >
-          {!activeId ? (
+          {!activeRoot ? (
             <p className="connection-status">
-              Conecte-se a um servidor abaixo para navegar pelos arquivos.
+              Conecte-se a um servidor na vista Servidores para navegar pelos arquivos.
             </p>
           ) : (
-            <div className="documents-list" onContextMenu={handleContextMenu}>
+            <div className="documents-list">
               <label className="namespace-select">
                 Namespace
                 <select
                   value={activeNamespace}
                   onChange={(event) => changeNamespace(event.target.value)}
                 >
-                  {namespaces.map((namespace) => (
+                  {(activeNamespaces.includes(activeNamespace)
+                    ? activeNamespaces
+                    : [activeNamespace, ...activeNamespaces]
+                  ).map((namespace) => (
                     <option key={namespace} value={namespace}>
                       {namespace}
                     </option>
                   ))}
                 </select>
               </label>
-              <input
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filtro por nome (ex: *.cls)"
+              <ExplorerToolbar
+                filter={filter}
+                onFilterChange={setFilter}
+                showSystemFiles={showSystemFiles}
+                onShowSystemFilesChange={setShowSystemFiles}
+                onCollapseAll={() => {
+                  for (const handle of rootHandles.current.values()) handle.collapseAll();
+                }}
+                onRefresh={() => {
+                  for (const [id, handle] of rootHandles.current) {
+                    if (openRoots.has(id)) handle.refresh(true);
+                  }
+                }}
               />
-              <label className="show-system-toggle">
-                <input
-                  type="checkbox"
-                  checked={showSystemFiles}
-                  onChange={(event) => setShowSystemFiles(event.target.checked)}
-                />
-                Mostrar arquivos do sistema (Ens*, CSPX, %*, /csp/, .mac, .inc, .dfi, .x12, sem extensão)
-              </label>
-              <FileExplorer
-                ref={fileExplorerRef}
-                nodes={documentTree}
-                onOpenFile={openDocument}
-                onNodeContextMenu={handleNodeContextMenu}
-                onRename={handleRename}
-                onMove={handleMove}
-              />
+              <div className="explorer-roots">{roots.map(renderRoot)}</div>
             </div>
           )}
         </SidebarSection>
+        </div>
+        {renderRootMenu()}
+        {studioImportOpen && (
+          <ImportStudioServersModal
+            onLog={onLog}
+            onImported={async (count) => {
+              if (count > 0) await refreshConnections();
+            }}
+            onClose={() => setStudioImportOpen(false)}
+          />
+        )}
 
+        <div className="sidebar-view" hidden={view !== "specs"}>
         <SpecsPanel
-          connectionId={activeId}
+          connectionId={activeConnectionId}
           namespace={activeNamespace || null}
           collapsed={specsCollapsed}
           onToggleCollapsed={() => setSpecsCollapsed((value) => !value)}
@@ -654,44 +935,64 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           onSpecRenamed={onSpecRenamed}
           onLog={onLog}
         />
+        </div>
 
+        <div className="sidebar-view" hidden={view !== "servers"}>
         <SidebarSection
           title="Conexões"
           collapsed={connectionsCollapsed}
           onToggleCollapsed={() => setConnectionsCollapsed((value) => !value)}
-          grow={false}
           actions={
-            <button type="button" onClick={newConnection} title="Nova conexão">
-              +
-            </button>
+            <>
+              <button type="button" onClick={() => setStudioImportOpen(true)} title="Importar do Studio…">
+                Studio
+              </button>
+              <button type="button" onClick={newConnection} title="Nova conexão">
+                +
+              </button>
+            </>
           }
         >
           <ul className="connections-list">
             {connections.map((connection) => (
-              <li key={connection.id} className={connection.id === activeId ? "active" : ""}>
+              <li
+                key={connection.id}
+                className={connection.id === activeConnectionId ? "active" : ""}
+              >
                 <span
                   className="connection-name"
                   onClick={() => connect(connection)}
                   title="Conectar e ver arquivos"
                 >
-                  🖥️ {connection.name || `${connection.host}:${connection.port}`}
+                  <Icon icon={Server} /> {connection.name || `${connection.host}:${connection.port}`}
                 </span>
+                <ConnectionEnvTag connectionId={connection.id} />
                 <button
                   type="button"
                   onClick={() => testConnection(connection.id)}
                   title="Testar conexão"
+                  aria-label="Testar conexão"
                 >
-                  ●
+                  <Icon icon={Activity} />
                 </button>
-                <button type="button" onClick={() => editConnection(connection)} title="Editar">
-                  ✎
+                <button
+                  type="button"
+                  onClick={() => duplicateConnection(connection)}
+                  title="Duplicar"
+                  aria-label="Duplicar"
+                >
+                  <Icon icon={Copy} />
+                </button>
+                <button type="button" onClick={() => editConnection(connection)} title="Editar" aria-label="Editar">
+                  <Icon icon={Pencil} />
                 </button>
                 <button
                   type="button"
                   onClick={() => requestDeleteConnection(connection)}
                   title="Remover"
+                  aria-label="Remover"
                 >
-                  ✕
+                  <Icon icon={X} />
                 </button>
               </li>
             ))}
@@ -700,6 +1001,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             )}
           </ul>
         </SidebarSection>
+        </div>
 
         {formOpen && (
           <div className="modal-overlay" onClick={() => setFormOpen(false)}>
@@ -716,6 +1018,8 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 Host
                 <input
                   value={form.host}
+                  placeholder="host ou cole uma URL (https://host:porta/prefixo)"
+                  onPaste={handleHostPaste}
                   onChange={(event) => setForm({ ...form, host: event.target.value })}
                 />
               </label>
@@ -734,6 +1038,45 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   onChange={(event) => setForm({ ...form, https: event.target.checked })}
                 />
                 HTTPS
+              </label>
+              <label>
+                Prefixo do caminho
+                <input
+                  value={form.pathPrefix}
+                  placeholder="/prefixo (opcional)"
+                  onChange={(event) => setForm({ ...form, pathPrefix: event.target.value })}
+                />
+              </label>
+              <label>
+                Ambiente
+                <select
+                  value={form.environment}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (isEnvironment(value)) setForm({ ...form, environment: value });
+                  }}
+                >
+                  {ENVIRONMENTS.map((env) => (
+                    <option key={env} value={env}>
+                      {environmentLabel(env)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Cor da tag (opcional)
+                <span className="env-color-row">
+                  <input
+                    type="color"
+                    value={form.color || environmentColor({ environment: form.environment })}
+                    onChange={(event) => setForm({ ...form, color: event.target.value })}
+                  />
+                  {form.color && (
+                    <button type="button" onClick={() => setForm({ ...form, color: "" })}>
+                      Usar padrão
+                    </button>
+                  )}
+                </span>
               </label>
               <label>
                 Namespace padrão
@@ -758,129 +1101,23 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   onChange={(event) => setForm({ ...form, password: event.target.value })}
                 />
               </label>
+              {formTest && (
+                <div className={`connection-test-result ${formTest.state}`} role="status">
+                  {formTest.state === "testing" ? "Testando…" : formTest.message}
+                </div>
+              )}
               <div className="modal-actions">
+                <button
+                  type="button"
+                  onClick={testFormConnection}
+                  disabled={formTest?.state === "testing" || !form.host.trim()}
+                >
+                  {formTest?.state === "testing" ? "Testando…" : "Testar"}
+                </button>
                 <button type="button" onClick={saveConnection}>
                   Salvar
                 </button>
                 <button type="button" onClick={() => setFormOpen(false)}>
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {contextMenu && (
-          <ul className="context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
-            {contextMenu.node === null && (
-              <li onClick={() => openNewClassDialog()}>🧩 Nova Classe…</li>
-            )}
-            {contextMenu.node === null && (
-              <li onClick={() => openNewFileDialog()}>📄 Novo Arquivo…</li>
-            )}
-            {contextMenu.node === null && onOpenAgent && (
-              <li
-                onClick={() => {
-                  setContextMenu(null);
-                  if (activeId && activeNamespace) onOpenAgent(activeId, activeNamespace);
-                }}
-              >
-                🤖 Abrir agente (opencode)…
-              </li>
-            )}
-            {contextMenu.selectedNodes.length > 1 && (
-              <li onClick={() => openExportDialogForNodes(contextMenu.selectedNodes)}>
-                📤 Exportar {contextMenu.selectedNodes.length} itens como XML…
-              </li>
-            )}
-            {contextMenu.selectedNodes.length <= 1 &&
-              contextMenu.node?.type === "folder" &&
-              (() => {
-                const folder = contextMenu.node as TreeFolder;
-                return (
-                  <>
-                    <>
-                      <li onClick={() => openNewClassDialog(`${folder.path}.`)}>
-                        🧩 Nova Classe aqui…
-                      </li>
-                      <li onClick={() => openNewFileDialog(`${folder.path.replace(/\./g, "/")}/`)}>
-                        📄 Novo Arquivo aqui…
-                      </li>
-                      <li onClick={() => requestRename(folder)}>✎ Renomear…</li>
-                      <li onClick={() => openExportDialogForNodes([folder])}>
-                        📤 Exportar pasta como XML…
-                      </li>
-                    </>
-                  </>
-                );
-              })()}
-            {contextMenu.selectedNodes.length <= 1 &&
-              contextMenu.node?.type === "file" &&
-              (() => {
-                const file = contextMenu.node as TreeFile;
-                return (
-                  <>
-                    <li onClick={() => requestRename(file)}>✎ Renomear…</li>
-                    {file.docName.toLowerCase().endsWith(".cls") && (
-                      <li onClick={() => openExportDialogForNodes([file])}>📤 Exportar como XML…</li>
-                    )}
-                    {file.docName.toLowerCase().endsWith(".cls") && onOpenApiTester && (
-                      <li
-                        onClick={() => {
-                          setContextMenu(null);
-                          if (activeId && activeNamespace)
-                            onOpenApiTester(activeId, activeNamespace, file.docName);
-                        }}
-                      >
-                        🔌 Testar Rotas da API…
-                      </li>
-                    )}
-                    <li onClick={() => requestDelete(file)}>🗑️ Excluir</li>
-                  </>
-                );
-              })()}
-          </ul>
-        )}
-
-        {newClassDialogOpen && (
-          <div className="modal-overlay" onClick={() => setNewClassDialogOpen(false)}>
-            <div className="modal" onClick={(event) => event.stopPropagation()}>
-              <h4>Nova Classe</h4>
-              <input
-                autoFocus
-                value={newClassName}
-                onChange={(event) => setNewClassName(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && submitNewClass()}
-                placeholder="Pacote.NomeDaClasse"
-              />
-              <div className="modal-actions">
-                <button type="button" onClick={submitNewClass}>
-                  Criar
-                </button>
-                <button type="button" onClick={() => setNewClassDialogOpen(false)}>
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {newFileDialogOpen && (
-          <div className="modal-overlay" onClick={() => setNewFileDialogOpen(false)}>
-            <div className="modal" onClick={(event) => event.stopPropagation()}>
-              <h4>Novo Arquivo</h4>
-              <input
-                autoFocus
-                value={newFileName}
-                onChange={(event) => setNewFileName(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && submitNewFile()}
-                placeholder="specs/plano.md"
-              />
-              <div className="modal-actions">
-                <button type="button" onClick={submitNewFile}>
-                  Criar
-                </button>
-                <button type="button" onClick={() => setNewFileDialogOpen(false)}>
                   Cancelar
                 </button>
               </div>
@@ -921,19 +1158,6 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
               </div>
             </div>
           </div>
-        )}
-
-        {exportDialogOpen && (
-          <ExportClassesModal
-            key={exportSession}
-            classNames={availableClassNames}
-            initialSelected={exportInitial}
-            onExport={(names) => {
-              setExportDialogOpen(false);
-              void exportDocNamesAsXml(names);
-            }}
-            onClose={() => setExportDialogOpen(false)}
-          />
         )}
       </div>
     );

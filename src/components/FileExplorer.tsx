@@ -2,6 +2,8 @@ import {
   forwardRef,
   memo,
   useCallback,
+  useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -10,6 +12,22 @@ import {
 } from "react";
 import type { TreeFolder, TreeNode } from "../utils/documentTree";
 import { canReparent } from "../utils/documentTree";
+import { matchesGlob } from "../utils/glob";
+import {
+  foldersContainingMatches,
+  loadExpandedFolders,
+  matchRange,
+  saveExpandedFolders,
+} from "../utils/treeState";
+import {
+  ancestorFolderPaths,
+  nextIndexForKey,
+  scrollTopToReveal,
+  typeaheadMatch,
+  type NavRow,
+} from "../utils/treeNav";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Icon, fileIconFor, fileKindFor, folderIconFor } from "./Icon";
 
 interface FileExplorerProps {
   nodes: TreeNode[];
@@ -17,32 +35,29 @@ interface FileExplorerProps {
   /** `selectedNodes` includes every node currently multi-selected (may just be `[node]`). */
   onNodeContextMenu?: (node: TreeNode, x: number, y: number, selectedNodes: TreeNode[]) => void;
   onRename?: (node: TreeNode, newName: string) => void;
+  /** Called after a valid drop; the caller is responsible for asking the user to confirm. */
   onMove?: (source: TreeNode, target: TreeFolder | null) => void;
+  /** Identifies the tree (see `treeStateKey`) so expanded folders persist per connection+namespace. */
+  treeKey?: string;
+  /** Active name filter: expands the folders holding matches and highlights the matched text. */
+  filter?: string;
+  /** docName of the active editor tab when it belongs to this tree; its row gets `.active-file`. */
+  activeDocName?: string | null;
 }
 
 export interface FileExplorerHandle {
   /** Enters inline rename mode for a node — used by the right-click "Renomear" menu item so it
    * edits the name in place instead of opening a separate dialog. */
   startRename: (node: TreeNode) => void;
+  /** Collapses every folder (also clears the persisted state, or the filter expansion). */
+  collapseAll: () => void;
+  /** Expands every ancestor folder of `docName` (persisted like a user toggle), then selects the
+   * row and scrolls it into view. Returns false when the document is not in the tree. */
+  revealDocument: (docName: string) => boolean;
 }
 
-const FILE_ICONS: Record<string, string> = {
-  cls: "🧩",
-  mac: "⚙️",
-  int: "⚙️",
-  inc: "🔖",
-  csp: "🌐",
-  csr: "🌐",
-  bas: "📜",
-  md: "📝",
-  txt: "📄",
-  json: "🧾",
-};
-
-function fileIcon(name: string): string {
-  const ext = name.split(".").pop()?.toLowerCase();
-  return (ext && FILE_ICONS[ext]) || "📄";
-}
+/** Time without typing after which the type-ahead prefix starts over. */
+const TYPEAHEAD_RESET_MS = 500;
 
 function nodeKey(node: TreeNode): string {
   return node.type === "file" ? `f:${node.docName}` : `d:${node.path}`;
@@ -80,15 +95,62 @@ function flattenVisible(nodes: TreeNode[], expanded: Set<string>, depth: number,
   }
 }
 
+function rowId(prefix: string, key: string): string {
+  return `${prefix}-${encodeURIComponent(key)}`;
+}
+
+function toNavRow(expanded: Set<string>) {
+  return (row: Row): NavRow => ({
+    name: row.node.name,
+    depth: row.depth,
+    isFolder: row.node.type === "folder",
+    expanded: row.node.type === "folder" && expanded.has(row.node.path),
+  });
+}
+
+function hasDocument(nodes: TreeNode[], docName: string): boolean {
+  for (const node of nodes) {
+    if (node.type === "file") {
+      if (node.docName === docName) return true;
+    } else if (hasDocument(node.children, docName)) return true;
+  }
+  return false;
+}
+
 function isDescendantPath(ancestorPath: string, path: string): boolean {
   return path === ancestorPath || path.startsWith(`${ancestorPath}.`);
 }
 
 const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function FileExplorer(
-  { nodes, onOpenFile, onNodeContextMenu, onRename, onMove },
+  { nodes, onOpenFile, onNodeContextMenu, onRename, onMove, treeKey, filter = "", activeDocName = null },
   ref,
 ) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // The user's own expanded folders, restored per tree. Set while rendering (not in an effect) so a
+  // tree switch never paints one frame with the previous tree's folders.
+  const [manual, setManual] = useState<{ key: string | undefined; set: Set<string> }>(() => ({
+    key: treeKey,
+    set: treeKey ? loadExpandedFolders(treeKey) : new Set(),
+  }));
+  if (manual.key !== treeKey) {
+    setManual({ key: treeKey, set: treeKey ? loadExpandedFolders(treeKey) : new Set() });
+  }
+  const filterActive = filter.trim() !== "";
+  // While filtering, folders holding matches are expanded on a separate set that is never persisted,
+  // so clearing the filter goes back to the user's own state.
+  const autoExpanded = useMemo(
+    () =>
+      filterActive
+        ? foldersContainingMatches(nodes, (docName) => matchesGlob(filter, docName))
+        : null,
+    [nodes, filter, filterActive],
+  );
+  const [filterState, setFilterState] = useState<{ auto: Set<string> | null; set: Set<string> }>(
+    () => ({ auto: autoExpanded, set: autoExpanded ?? new Set() }),
+  );
+  if (filterState.auto !== autoExpanded) {
+    setFilterState({ auto: autoExpanded, set: autoExpanded ?? new Set() });
+  }
+  const expanded = filterActive ? filterState.set : manual.set;
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draggingNode, setDraggingNode] = useState<TreeNode | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
@@ -97,6 +159,26 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
+  // The keyboard "cursor" row (aria-activedescendant). Mouse clicks move it too.
+  const [cursorKey, setCursorKey] = useState<string | null>(null);
+  const idPrefix = useId();
+  const manualRef = useRef(manual.set);
+  manualRef.current = manual.set;
+  const pendingRevealRef = useRef<string | null>(null);
+  const [revealTick, setRevealTick] = useState(0);
+  const typeaheadRef = useRef<{ prefix: string; timer: ReturnType<typeof setTimeout> | null }>({
+    prefix: "",
+    timer: null,
+  });
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+
+  useEffect(() => {
+    const typeahead = typeaheadRef.current;
+    return () => {
+      if (typeahead.timer) clearTimeout(typeahead.timer);
+    };
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -104,8 +186,30 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
       startRename(node: TreeNode) {
         setEditingKey(nodeKey(node));
       },
+      collapseAll() {
+        const empty = new Set<string>();
+        setFilterState((prev) => ({ ...prev, set: empty }));
+        setManual((prev) => ({ ...prev, set: empty }));
+        if (treeKey) saveExpandedFolders(treeKey, empty);
+      },
+      revealDocument(docName: string) {
+        if (!hasDocument(nodesRef.current, docName)) return false;
+        const ancestors = ancestorFolderPaths(docName);
+        const next = new Set(manualRef.current);
+        for (const path of ancestors) next.add(path);
+        setManual((prev) => ({ ...prev, set: next }));
+        if (treeKey) saveExpandedFolders(treeKey, next);
+        setFilterState((prev) => {
+          const set = new Set(prev.set);
+          for (const path of ancestors) set.add(path);
+          return { ...prev, set };
+        });
+        pendingRevealRef.current = `f:${docName}`;
+        setRevealTick((tick) => tick + 1);
+        return true;
+      },
     }),
-    [],
+    [treeKey],
   );
 
   const rows = useMemo(() => {
@@ -123,18 +227,48 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
     return () => observer.disconnect();
   }, []);
 
+  const scrollToIndex = useCallback((index: number) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const next = scrollTopToReveal(el.scrollTop, el.clientHeight, index, ROW_HEIGHT);
+    if (next !== el.scrollTop) {
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  }, []);
+
+  // Finishes a revealDocument call once the expanded folders have produced the row.
+  useLayoutEffect(() => {
+    const key = pendingRevealRef.current;
+    if (!key) return;
+    const index = rows.findIndex((row) => row.key === key);
+    if (index < 0) return;
+    pendingRevealRef.current = null;
+    setCursorKey(key);
+    setSelected(new Set([key]));
+    lastIndexRef.current = index;
+    scrollToIndex(index);
+    viewportRef.current?.focus({ preventScroll: true });
+  }, [rows, revealTick, scrollToIndex]);
+
   const handleScroll = useCallback(() => {
     setScrollTop(viewportRef.current?.scrollTop ?? 0);
   }, []);
 
-  const toggleFolder = useCallback((path: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
+  const toggleFolder = useCallback(
+    (path: string) => {
+      const next = new Set(expanded);
       if (next.has(path)) next.delete(path);
       else next.add(path);
-      return next;
-    });
-  }, []);
+      if (filterActive) {
+        setFilterState((prev) => ({ ...prev, set: next }));
+      } else {
+        setManual((prev) => ({ ...prev, set: next }));
+        if (treeKey) saveExpandedFolders(treeKey, next);
+      }
+    },
+    [expanded, filterActive, treeKey],
+  );
 
   const commitRename = useCallback(
     (node: TreeNode, value: string) => {
@@ -147,7 +281,6 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
   );
 
   const cancelRename = useCallback(() => setEditingKey(null), []);
-  const startRename = useCallback((key: string) => setEditingKey(key), []);
   const clearDragOver = useCallback(() => setDragOverKey(null), []);
 
   const handleDragStart = useCallback((node: TreeNode) => {
@@ -178,9 +311,6 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
       const source = draggingNode;
       setDraggingNode(null);
       if (!source || !isValidDropTarget(target)) return;
-      const destination = target ? `"${target.name}"` : "raiz do namespace";
-      const label = source.type === "folder" ? `pasta "${source.name}"` : `"${source.name}"`;
-      if (!window.confirm(`Mover ${label} para ${destination}?`)) return;
       onMove?.(source, target);
     },
     [draggingNode, isValidDropTarget, onMove],
@@ -191,6 +321,7 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
   // the old open-file/toggle-folder behavior — the same conventions as VS Code's explorer.
   const handleRowClick = useCallback(
     (event: React.MouseEvent, row: Row, index: number) => {
+      setCursorKey(row.key);
       if (event.ctrlKey || event.metaKey) {
         setSelected((prev) => {
           const next = new Set(prev);
@@ -230,6 +361,68 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
     [onNodeContextMenu, rows, selected],
   );
 
+  const moveCursor = useCallback(
+    (index: number) => {
+      const row = rows[index];
+      if (!row) return;
+      setCursorKey(row.key);
+      setSelected(new Set([row.key]));
+      lastIndexRef.current = index;
+      scrollToIndex(index);
+    },
+    [rows, scrollToIndex],
+  );
+
+  // WAI-ARIA tree keys. The inline rename input stops its own key events, but guard anyway.
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement || rows.length === 0) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const found = cursorKey === null ? -1 : rows.findIndex((r) => r.key === cursorKey);
+    const current = found >= 0 ? found : 0;
+    const row = rows[current];
+
+    if (event.key === "F2") {
+      event.preventDefault();
+      setEditingKey(row.key);
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      moveCursor(current);
+      if (row.node.type === "file") onOpenFile(row.node.docName);
+      else toggleFolder(row.node.path);
+      return;
+    }
+    const navRows = rows.map(toNavRow(expanded));
+    // With no cursor yet, the first navigation key just lands on the first row.
+    const result =
+      found < 0 && event.key.startsWith("Arrow")
+        ? { index: 0 }
+        : nextIndexForKey(navRows, current, event.key);
+    if (result) {
+      event.preventDefault();
+      const target = rows[result.index].node;
+      if ("toggle" in result && result.toggle && target.type === "folder") toggleFolder(target.path);
+      moveCursor(result.index);
+      return;
+    }
+    if (event.key.length === 1) {
+      const typeahead = typeaheadRef.current;
+      if (typeahead.timer) clearTimeout(typeahead.timer);
+      typeahead.prefix += event.key;
+      typeahead.timer = setTimeout(() => {
+        typeahead.prefix = "";
+        typeahead.timer = null;
+      }, TYPEAHEAD_RESET_MS);
+      const match = typeaheadMatch(navRows, found < 0 ? -1 : current, typeahead.prefix);
+      if (match >= 0) {
+        event.preventDefault();
+        moveCursor(match);
+      }
+    }
+  };
+
+  const cursorIndex = cursorKey === null ? -1 : rows.findIndex((r) => r.key === cursorKey);
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const endIndex = Math.min(
     rows.length,
@@ -241,6 +434,12 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
     <div
       className="file-tree-viewport"
       ref={viewportRef}
+      role="tree"
+      aria-label="Explorador de documentos"
+      aria-multiselectable="true"
+      aria-activedescendant={cursorIndex >= 0 ? rowId(idPrefix, rows[cursorIndex].key) : undefined}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       onScroll={handleScroll}
       onDragOver={(event) => {
         if (!isValidDropTarget(null)) return;
@@ -252,7 +451,7 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
         handleDrop(null);
       }}
     >
-      <div className="file-tree" style={{ height: rows.length * ROW_HEIGHT }}>
+      <div className="file-tree" role="none" style={{ height: rows.length * ROW_HEIGHT }}>
         {visible.map((row, i) => (
           <FileTreeRow
             key={row.key}
@@ -264,11 +463,16 @@ const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function 
             dragging={draggingNode !== null && nodeKey(draggingNode) === row.key}
             dragOver={dragOverKey === row.key}
             selected={selected.has(row.key)}
+            isCursor={cursorKey === row.key}
+            activeFile={
+              activeDocName !== null && row.node.type === "file" && row.node.docName === activeDocName
+            }
+            id={rowId(idPrefix, row.key)}
+            filter={filter}
             onRowClick={handleRowClick}
             onRowContextMenu={handleRowContextMenu}
             onCommitRename={commitRename}
             onCancelRename={cancelRename}
-            onStartRename={startRename}
             canDrag={canReparent(row.node)}
             onDragStartNode={handleDragStart}
             onDragEndNode={handleDragEnd}
@@ -292,11 +496,14 @@ const FileTreeRow = memo(function FileTreeRow({
   dragging,
   dragOver,
   selected,
+  isCursor,
+  activeFile,
+  id,
+  filter,
   onRowClick,
   onRowContextMenu,
   onCommitRename,
   onCancelRename,
-  onStartRename,
   canDrag,
   onDragStartNode,
   onDragEndNode,
@@ -313,11 +520,14 @@ const FileTreeRow = memo(function FileTreeRow({
   dragging: boolean;
   dragOver: boolean;
   selected: boolean;
+  isCursor: boolean;
+  activeFile: boolean;
+  id: string;
+  filter: string;
   onRowClick: (event: React.MouseEvent, row: Row, index: number) => void;
   onRowContextMenu: (event: React.MouseEvent, row: Row) => void;
   onCommitRename: (node: TreeNode, value: string) => void;
   onCancelRename: () => void;
-  onStartRename: (key: string) => void;
   canDrag: boolean;
   onDragStartNode: (node: TreeNode) => void;
   onDragEndNode: () => void;
@@ -331,12 +541,13 @@ const FileTreeRow = memo(function FileTreeRow({
   const guides = Array.from({ length: depth }, (_, level) => (
     <span key={level} className="file-tree-guide" style={{ left: level * INDENT_PX + 11 }} />
   ));
-  function handleKeyDown(event: React.KeyboardEvent) {
-    if (event.key === "F2") {
-      event.preventDefault();
-      onStartRename(row.key);
-    }
-  }
+  const aria = {
+    id,
+    role: "treeitem",
+    "aria-level": depth + 1,
+    "aria-selected": selected,
+    "aria-expanded": node.type === "folder" ? expanded : undefined,
+  } as const;
 
   const dragHandlers = canDrag
     ? {
@@ -372,6 +583,8 @@ const FileTreeRow = memo(function FileTreeRow({
     "file-tree-row",
     node.type === "file" ? "file-tree-file" : "file-tree-folder-label",
     selected ? "selected" : "",
+    isCursor ? "cursor" : "",
+    activeFile ? "active-file" : "",
     dragging ? "dragging" : "",
     dragOver ? "drag-over" : "",
   ]
@@ -383,15 +596,16 @@ const FileTreeRow = memo(function FileTreeRow({
       <div
         className={className}
         style={style}
-        tabIndex={0}
+        {...aria}
         onClick={(event) => onRowClick(event, row, index)}
         onContextMenu={(event) => onRowContextMenu(event, row)}
-        onKeyDown={handleKeyDown}
         title={node.docName}
         {...dragHandlers}
       >
         {guides}
-        <span className="file-tree-icon">{fileIcon(node.name)}</span>
+        <span className="file-tree-icon" data-kind={fileKindFor(node.name)}>
+          <Icon icon={fileIconFor(node.name)} />
+        </span>
         {editing ? (
           <RenameInput
             initialValue={node.name}
@@ -399,7 +613,7 @@ const FileTreeRow = memo(function FileTreeRow({
             onCancel={onCancelRename}
           />
         ) : (
-          node.name
+          <HighlightedName name={node.name} filter={filter} />
         )}
       </div>
     );
@@ -409,16 +623,17 @@ const FileTreeRow = memo(function FileTreeRow({
     <div
       className={className}
       style={style}
-      tabIndex={0}
+      {...aria}
       onClick={(event) => onRowClick(event, row, index)}
       onContextMenu={(event) => onRowContextMenu(event, row)}
-      onKeyDown={handleKeyDown}
       {...dragHandlers}
       {...folderDropHandlers}
     >
       {guides}
-      <span className="file-tree-chevron">{expanded ? "▾" : "▸"}</span>
-      <span className="file-tree-icon">{expanded ? "📂" : "📁"}</span>
+      <span className="file-tree-chevron"><Icon icon={expanded ? ChevronDown : ChevronRight} size={12} /></span>
+      <span className="file-tree-icon" data-kind="folder">
+        <Icon icon={folderIconFor(expanded)} />
+      </span>
       {editing ? (
         <RenameInput
           initialValue={node.name}
@@ -431,6 +646,19 @@ const FileTreeRow = memo(function FileTreeRow({
     </div>
   );
 });
+
+/** Wraps the part of `name` matched by the filter (when it is a plain substring) in `<mark>`. */
+function HighlightedName({ name, filter }: { name: string; filter: string }) {
+  const range = matchRange(name, filter);
+  if (!range) return <>{name}</>;
+  return (
+    <>
+      {name.slice(0, range[0])}
+      <mark>{name.slice(range[0], range[1])}</mark>
+      {name.slice(range[1])}
+    </>
+  );
+}
 
 /** Enter/blur commits, Escape cancels — the blur-commits-by-default path is what lets Enter simply
  * blur the input rather than needing separate commit wiring for keyboard vs. click-away. */

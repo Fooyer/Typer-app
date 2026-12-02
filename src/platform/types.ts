@@ -102,6 +102,9 @@ export interface AgentPendingWrite {
   runId: string;
   name: string;
   patch: string;
+  /** Texto atual do servidor e texto proposto pelo agente (documento inteiro). */
+  original?: string;
+  proposed?: string;
 }
 
 export interface AgentSession {
@@ -138,6 +141,14 @@ export interface AiSettingsView {
   providerId: string;
   model: string;
   savedKeyProviders: string[];
+}
+
+export interface ClaudeCodeStatus {
+  installed: boolean;
+  version: string | null;
+  /** null = CLI found but the login state couldn't be determined. */
+  loggedIn: boolean | null;
+  detail: string | null;
 }
 
 export interface AiSaveConfigArgs {
@@ -244,6 +255,8 @@ export interface ElectronAPI {
   };
   studio: {
     openCspAction: (url: string) => Promise<"1" | "2">;
+    /** Raw `reg query /s` output per Studio server registry key (empty off Windows). */
+    listRegistryServers: () => Promise<{ key: string; output: string }[]>;
   };
   shell: {
     openExternal: (url: string) => Promise<void>;
@@ -295,6 +308,8 @@ export interface ElectronAPI {
     /** Models the bundled opencode can actually use (`opencode models`). Pass a provider id to
      * scope to that provider; providers not configured come back empty. */
     modelList: (providerId?: string) => Promise<string[]>;
+    /** Whether the local Claude Code CLI is installed and logged in (`claude auth status`). */
+    claudeCodeStatus: () => Promise<ClaudeCodeStatus>;
   };
 }
 

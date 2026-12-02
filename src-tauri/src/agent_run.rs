@@ -4,6 +4,7 @@
 //! bridge (`agent_bridge.rs`).
 
 use crate::agent_bridge;
+use crate::claude_code;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -72,7 +73,7 @@ fn project_dir(app: &AppHandle, connection_id: &str, namespace: &str) -> Result<
     Ok(dir.join("agent-projects").join(connection_id).join(namespace))
 }
 
-fn agents_instructions(namespace: &str, host: &str, port: u16) -> String {
+pub(crate) fn agents_instructions(namespace: &str, host: &str, port: u16) -> String {
     format!(
         r#"# Servidor IRIS conectado + Specs locais
 
@@ -309,7 +310,8 @@ pub async fn agent_run(
 
     let config = crate::connections::resolve_config(&app, &connection_id)?;
     let ai = crate::ai_settings::resolve_run_config(&app);
-    if ai.provider_id != "default" && ai.api_key.is_none() {
+    let use_claude_code = ai.provider_id == claude_code::PROVIDER_ID;
+    if ai.provider_id != "default" && !use_claude_code && ai.api_key.is_none() {
         return Err(format!(
             "Nenhuma chave de API configurada para o provedor \"{}\". Abra Configurações → \
              Inteligência Artificial e salve a chave antes de rodar o agente.",
@@ -320,59 +322,87 @@ pub async fn agent_run(
     let run_id = uuid::Uuid::new_v4().to_string();
     let (bridge_port, bridge_token) =
         agent_bridge::register_session(app.clone(), namespace.clone(), config.clone(), run_id.clone(), specs_dir);
-    let dir = ensure_project_dir(
-        &connection_id,
-        &namespace,
-        &config.host,
-        config.port,
-        bridge_port,
-        &bridge_token,
-        Some(ai.provider_id.as_str()),
-        ai.env_var.as_deref(),
-        &app,
-    )?;
-
     let model = model.or_else(|| if ai.model.is_empty() { None } else { Some(ai.model.clone()) });
-    let mut args: Vec<String> = vec![
-        "run".into(),
-        "--dir".into(),
-        dir.to_string_lossy().into_owned(),
-        "--format".into(),
-        "json".into(),
-        "--thinking".into(),
-    ];
-    if let Some(model) = &model {
-        // opencode's `--model` expects `provider/model` (bare ids fail with an opaque
-        // "UnknownError" instead of a clear message) — the settings UI only collects the bare id,
-        // so prefix it with the selected provider here when it isn't already qualified.
-        let qualified = if ai.provider_id != "default" && !model.contains('/') {
-            format!("{}/{model}", ai.provider_id)
-        } else {
-            model.clone()
-        };
-        args.push("--model".into());
-        args.push(qualified);
-    }
-    if let Some(session_id) = &session_id {
-        args.push("--session".into());
-        args.push(session_id.clone());
-    }
-    args.push(prompt);
 
-    let bin = resolve_opencode_binary();
-    let mut command = base_command(&bin);
-    command.args(&args).current_dir(&dir);
-    if let (Some(env_var), Some(api_key)) = (ai.env_var.as_deref(), ai.api_key.as_deref()) {
-        command.env(env_var, api_key);
-    }
-    // stdin must be null, not the default open pipe — opencode blocks trying to read from stdin
-    // if it's left open with nothing writing to it and no EOF, hanging forever before producing a
-    // single byte of output.
-    command.stdin(std::process::Stdio::null());
+    // Both runtimes get a config-only project dir wired to the same MCP bridge; they differ in the
+    // binary, its arguments, and how the prompt is delivered.
+    let (dir, bin, mut command, runtime_name, stdin_prompt) = if use_claude_code {
+        let dir = project_dir(&app, &connection_id, &namespace)?;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mcp_config = claude_code::write_project_files(
+            &dir,
+            &mcp_binary_path()?.to_string_lossy(),
+            bridge_port,
+            &bridge_token,
+            &agents_instructions(&namespace, &config.host, config.port),
+        )?;
+        let args = claude_code::build_args(&mcp_config, model.as_deref(), session_id.as_deref());
+        let bin = claude_code::resolve_binary();
+        let mut command = claude_code::base_command(&bin);
+        command.args(&args);
+        // The prompt goes over stdin (see `build_args`), so stdin has to be a pipe here.
+        (dir, bin, command, "Claude Code", Some(prompt))
+    } else {
+        let dir = ensure_project_dir(
+            &connection_id,
+            &namespace,
+            &config.host,
+            config.port,
+            bridge_port,
+            &bridge_token,
+            Some(ai.provider_id.as_str()),
+            ai.env_var.as_deref(),
+            &app,
+        )?;
+        let mut args: Vec<String> = vec![
+            "run".into(),
+            "--dir".into(),
+            dir.to_string_lossy().into_owned(),
+            "--format".into(),
+            "json".into(),
+            "--thinking".into(),
+        ];
+        if let Some(model) = &model {
+            // opencode's `--model` expects `provider/model` (bare ids fail with an opaque
+            // "UnknownError" instead of a clear message) — the settings UI only collects the bare id,
+            // so prefix it with the selected provider here when it isn't already qualified.
+            let qualified = if ai.provider_id != "default" && !model.contains('/') {
+                format!("{}/{model}", ai.provider_id)
+            } else {
+                model.clone()
+            };
+            args.push("--model".into());
+            args.push(qualified);
+        }
+        if let Some(session_id) = &session_id {
+            args.push("--session".into());
+            args.push(session_id.clone());
+        }
+        args.push(prompt);
+        let bin = resolve_opencode_binary();
+        let mut command = base_command(&bin);
+        command.args(&args);
+        if let (Some(env_var), Some(api_key)) = (ai.env_var.as_deref(), ai.api_key.as_deref()) {
+            command.env(env_var, api_key);
+        }
+        (dir, bin, command, "opencode", None)
+    };
+    command.current_dir(&dir);
+    // opencode needs stdin null, not the default open pipe — it blocks trying to read from stdin if
+    // it's left open with nothing writing to it and no EOF, hanging forever before producing a
+    // single byte of output. Claude Code reads its prompt from stdin, which we close right after.
+    command.stdin(if stdin_prompt.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
     command.stdout(std::process::Stdio::piped());
     command.stderr(std::process::Stdio::piped());
 
-    let mut child = command.spawn().map_err(|e| format!("Não foi possível iniciar o opencode ({}): {e}", bin.display()))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Não foi possível iniciar o {runtime_name} ({}): {e}", bin.display()))?;
+    if let (Some(prompt), Some(mut stdin)) = (stdin_prompt, child.stdin.take()) {
+        use tokio::io::AsyncWriteExt;
+        let _ = stdin.write_all(prompt.as_bytes()).await;
+        drop(stdin); // EOF — the CLI starts the turn once stdin closes
+    }
     let pid = child.id();
     let stdout = child.stdout.take().expect("piped stdout");
     let mut stderr_pipe = child.stderr.take().expect("piped stderr");
@@ -391,6 +421,7 @@ pub async fn agent_run(
         let mut lines = BufReader::new(stdout).lines();
         let mut latest_session_id: Option<String> = None;
         let mut killed = false;
+        let mut translator = claude_code::Translator::default();
 
         loop {
             tokio::select! {
@@ -398,18 +429,23 @@ pub async fn agent_run(
                     match line {
                         Ok(Some(text)) => {
                             if text.trim().is_empty() { continue; }
-                            let _ = app_events.emit(
-                                "agent:event",
-                                serde_json::json!({ "runId": run_id_events, "line": text, "stderr": false }),
-                            );
-                            if latest_session_id.is_none() {
-                                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) {
-                                    if let Some(sid) = parsed.get("sessionID").and_then(|v| v.as_str()) {
-                                        latest_session_id = Some(sid.to_string());
-                                        let _ = app_events.emit(
-                                            "agent:session",
-                                            serde_json::json!({ "runId": run_id_events, "sessionId": sid }),
-                                        );
+                            // Claude Code's stream-json is rewritten into opencode's event shape so
+                            // the frontend has a single parser; opencode lines pass through as-is.
+                            let events = if use_claude_code { translator.translate(&text) } else { vec![text] };
+                            for text in events {
+                                let _ = app_events.emit(
+                                    "agent:event",
+                                    serde_json::json!({ "runId": run_id_events, "line": text, "stderr": false }),
+                                );
+                                if latest_session_id.is_none() {
+                                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) {
+                                        if let Some(sid) = parsed.get("sessionID").and_then(|v| v.as_str()) {
+                                            latest_session_id = Some(sid.to_string());
+                                            let _ = app_events.emit(
+                                                "agent:session",
+                                                serde_json::json!({ "runId": run_id_events, "sessionId": sid }),
+                                            );
+                                        }
                                     }
                                 }
                             }
@@ -510,6 +546,9 @@ pub fn agent_force_reset() {
 /// falls back to free-form id entry.
 #[tauri::command]
 pub async fn model_list(provider_id: Option<String>) -> Vec<String> {
+    if provider_id.as_deref() == Some(claude_code::PROVIDER_ID) {
+        return claude_code::MODEL_ALIASES.iter().map(|m| m.to_string()).collect();
+    }
     let bin = resolve_opencode_binary();
     let mut cmd = base_command(&bin);
     cmd.arg("models");

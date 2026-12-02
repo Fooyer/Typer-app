@@ -6,11 +6,10 @@ import {
 } from "../monaco/objectscript-language";
 import { registerObjectScriptCompletion } from "../monaco/objectscript-completion";
 import {
-  extractClassNameAt,
-  extractMethodReferenceAt,
-  goToClassReference,
+  goToDefinitionAt,
   registerObjectScriptDefinition,
 } from "../monaco/classReferenceNavigation";
+import { registerObjectScriptSymbols } from "../monaco/objectscriptSymbols";
 import { registerObjectScriptHover } from "../monaco/objectscript-hover";
 import { computeParameterUsageDecorations } from "../monaco/parameterHighlight";
 import { registerAllBuiltinThemes } from "../themes/registry";
@@ -31,17 +30,22 @@ interface CodeEditorProps {
   onContentChange: (tabId: string, content: string) => void;
   diagnostics?: Record<string, Diagnostic[]>;
   theme?: string;
+  /** Cursor position + selection length of the shared editor; fires on moves and on tab switch. */
+  onCursorChange?: (pos: { line: number; column: number; selectionLength: number }) => void;
 }
 
 export interface CodeEditorHandle {
   getSelectedText: () => string;
   insertTextAtCursor: (text: string) => void;
   setTabContent: (tabId: string, content: string) => void;
-  revealLine: (tabId: string, line: number) => void;
+  revealLine: (tabId: string, line: number, column?: number) => void;
+  /** Replaces whole lines (1-based, inclusive) through the model's undo stack. */
+  replaceLines: (tabId: string, startLine: number, endLine: number, text: string) => boolean;
+  runAction: (actionId: string) => void;
 }
 
 const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
-  { tabs, activeTabId, onContentChange, diagnostics, theme = "vs-dark" },
+  { tabs, activeTabId, onContentChange, diagnostics, theme = "vs-dark", onCursorChange },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -55,6 +59,19 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
   const [ready, setReady] = useState(false);
 
   onContentChangeRef.current = onContentChange;
+  const onCursorChangeRef = useRef(onCursorChange);
+  onCursorChangeRef.current = onCursorChange;
+
+  function reportCursor(editor: monaco.editor.IStandaloneCodeEditor) {
+    const selection = editor.getSelection();
+    const model = editor.getModel();
+    if (!selection || !model) return;
+    onCursorChangeRef.current?.({
+      line: selection.positionLineNumber,
+      column: selection.positionColumn,
+      selectionLength: selection.isEmpty() ? 0 : model.getValueLengthInRange(selection),
+    });
+  }
 
   function refreshParameterDecorations(tabId: string, model: monaco.editor.ITextModel) {
     const previousIds = paramDecorationsRef.current.get(tabId) ?? [];
@@ -72,6 +89,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
     registerAllBuiltinThemes(monaco);
     registerObjectScriptCompletion(monaco);
     registerObjectScriptDefinition(monaco);
+    registerObjectScriptSymbols(monaco);
     registerObjectScriptHover(monaco);
 
     // Wait for the TextMate grammar so the editor never briefly flashes the bootstrap Monarch colors.
@@ -83,26 +101,29 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
         fontSize: 14,
         theme,
       });
-      // Monaco's bundled "go to definition" contribution (the F12 action) isn't included in this
-      // build of monaco-editor — only the Ctrl+click-on-hover-link variant is. This action gives
-      // F12 the same behavior directly, reusing the same class-reference lookup either way.
+      // F12 resolves directly (same path as Ctrl+click, which goes through the definition provider
+      // in classReferenceNavigation.ts): ..Method, ##class(X).Method, variable.Method, $$$Macro,
+      // labels, routines, includes, short class names and inherited members.
       editorRef.current.addAction({
-        id: "objectscript.goToClassDefinition",
-        label: "Ir para definição da classe",
-        keybindings: [monaco.KeyCode.F12],
+        id: "objectscript.goToDefinition",
+        label: "Ir para definição",
+        // Alt+F12 too: Monaco's peek can't show the custom-scheme locations this returns.
+        keybindings: [monaco.KeyCode.F12, monaco.KeyMod.Alt | monaco.KeyCode.F12],
         run(ed) {
           const model = ed.getModel();
           const position = ed.getPosition();
           if (!model || !position) return;
-          const methodRef = extractMethodReferenceAt(model, position);
-          if (methodRef) {
-            goToClassReference(methodRef.className, methodRef.methodName);
-            return;
-          }
-          const className = extractClassNameAt(model, position);
-          if (className) goToClassReference(className);
+          void goToDefinitionAt(model, position);
         },
       });
+      // On a Brazilian ABNT2 keyboard the "/" key reports ABNT_C1, not Slash, so Monaco's built-in
+      // Ctrl+/ (toggle line comment) never fires there.
+      const editorForComment = editorRef.current;
+      editorForComment.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.ABNT_C1, () =>
+        editorForComment.trigger("keyboard", "editor.action.commentLine", null),
+      );
+      const editorForCursor = editorRef.current;
+      editorForCursor.onDidChangeCursorSelection(() => reportCursor(editorForCursor));
       setReady(true);
     });
 
@@ -182,6 +203,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
     const saved = viewStatesRef.current.get(activeTabId);
     if (saved) editor.restoreViewState(saved);
     shownTabIdRef.current = activeTabId;
+    reportCursor(editor);
   }, [ready, activeTabId, tabIdsKey]);
 
   // readOnly is an editor-level option (there's one shared editor across all tabs' models — see
@@ -239,13 +261,33 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
       const model = modelsRef.current.get(tabId);
       if (model && model.getValue() !== content) model.setValue(content);
     },
-    revealLine: (tabId: string, line: number) => {
+    runAction: (actionId: string) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      editor.trigger("menu", actionId, null);
+    },
+    replaceLines: (tabId: string, startLine: number, endLine: number, text: string) => {
+      const model = modelsRef.current.get(tabId);
+      if (!model || startLine < 1 || endLine < startLine || endLine > model.getLineCount()) return false;
+      const range = new monaco.Range(startLine, 1, endLine, model.getLineMaxColumn(endLine));
+      const editor = editorRef.current;
+      if (editor && editor.getModel() === model) {
+        editor.pushUndoStop();
+        editor.executeEdits("class-inspector", [{ range, text }]);
+        editor.pushUndoStop();
+      } else {
+        model.pushEditOperations([], [{ range, text }], () => null);
+      }
+      return true;
+    },
+    revealLine: (tabId: string, line: number, column = 1) => {
       const editor = editorRef.current;
       const model = modelsRef.current.get(tabId);
       if (!editor || !model) return;
       if (editor.getModel() !== model) editor.setModel(model);
       const clampedLine = Math.min(Math.max(1, line), model.getLineCount());
-      const position = { lineNumber: clampedLine, column: 1 };
+      const position = { lineNumber: clampedLine, column };
       editor.revealLineInCenter(clampedLine);
       editor.setPosition(position);
       editor.focus();
