@@ -70,6 +70,8 @@ interface ConnectionsPanelProps {
     newName: string,
   ) => void;
   onOpenApiTester?: (connectionId: string, namespace: string, docName: string) => void;
+  /** "Comparar com…" on a document; undefined hides the item (fewer than two workspace roots). */
+  onCompareDocument?: (connectionId: string, namespace: string, docName: string) => void;
   onOpenAgent?: (connectionId: string, namespace: string) => void;
   onOpenSpec?: (path: string, name: string, content: string) => void;
   onSpecDeleted?: (specPath: string) => void;
@@ -135,6 +137,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onDocumentDeleted,
       onDocumentRenamed,
       onOpenApiTester,
+      onCompareDocument,
       onOpenAgent,
       onOpenSpec,
       onSpecDeleted,
@@ -805,6 +808,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 onDocumentDeleted={onDocumentDeleted}
                 onDocumentRenamed={onDocumentRenamed}
                 onOpenApiTester={onOpenApiTester}
+                onCompareDocument={onCompareDocument}
                 onOpenAgent={onOpenAgent}
                 onLoadSettled={() => handleRootLoadSettled(root.id)}
                 onStatusChange={(next) =>

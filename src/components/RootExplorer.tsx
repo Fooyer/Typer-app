@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Braces, FilePlus, Pencil, PlugZap, Trash2, Upload } from "lucide-react";
+import { Bot, Braces, FilePlus, GitCompare, Pencil, PlugZap, Trash2, Upload } from "lucide-react";
 import { Icon } from "./Icon";
 import {
   buildDocumentTree,
@@ -18,6 +18,7 @@ import { classSourceToExportXml, combineExportXml } from "../utils/classXmlExpor
 import { mapWithConcurrency } from "../utils/concurrency";
 import { treeStateKey } from "../utils/treeState";
 import { buildRehomePairs, classDocNames, rewriteClassDeclaration } from "../utils/rootDocuments";
+import { isCodeDocument } from "../utils/compareRoots";
 import FileExplorer, { type FileExplorerHandle } from "./FileExplorer";
 import ExportClassesModal from "./ExportClassesModal";
 import { useRootDocuments } from "./useRootDocuments";
@@ -43,6 +44,7 @@ export interface RootExplorerProps {
     newName: string,
   ) => void;
   onOpenApiTester?: (connectionId: string, namespace: string, docName: string) => void;
+  onCompareDocument?: (connectionId: string, namespace: string, docName: string) => void;
   onOpenAgent?: (connectionId: string, namespace: string) => void;
   /** Fired each time a document load finishes, whether it worked or not. */
   onLoadSettled?: () => void;
@@ -86,6 +88,7 @@ const RootExplorer = forwardRef<RootExplorerHandle, RootExplorerProps>(function 
     onDocumentDeleted,
     onDocumentRenamed,
     onOpenApiTester,
+    onCompareDocument,
     onOpenAgent,
     onLoadSettled,
     onStatusChange,
@@ -476,6 +479,16 @@ const RootExplorer = forwardRef<RootExplorerHandle, RootExplorerProps>(function 
                       }}
                     >
                       <span className="menu-icon"><Icon icon={PlugZap} size={14} /></span>Testar Rotas da API…
+                    </li>
+                  )}
+                  {onCompareDocument && isCodeDocument(file.docName) && (
+                    <li
+                      onClick={() => {
+                        setContextMenu(null);
+                        onCompareDocument(connectionId, namespace, file.docName);
+                      }}
+                    >
+                      <span className="menu-icon"><Icon icon={GitCompare} size={14} /></span>Comparar com…
                     </li>
                   )}
                   <li onClick={() => requestDelete(file)}><span className="menu-icon"><Icon icon={Trash2} size={14} /></span>Excluir</li>

@@ -187,7 +187,7 @@ cada fase.
 
 ## Fase 4: recursos grandes
 
-- [ ] **T4.1 Comparar entre raízes.** "Comparar com…" no explorador e na aba: escolhe outra raiz,
+- [x] **T4.1 Comparar entre raízes.** "Comparar com…" no explorador e na aba: escolhe outra raiz,
   busca o mesmo documento e abre aba de diff (Monaco DiffEditor). Documento inexistente na outra
   raiz → mensagem clara.
 - [ ] **T4.2 Importar XML.** Arquivo → Importar XML…: seleciona arquivos `.xml`, converte via

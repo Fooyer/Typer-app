@@ -5,7 +5,7 @@ import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
 import { getConnectionMeta, subscribeConnectionMeta, environmentColor } from "./utils/connectionMeta";
 import { confirmDialog } from "./components/ConfirmModal";
 import { createSessionSkips, effectiveReadOnly, isProdEnvironment, shouldConfirmProd } from "./utils/prodSafety";
-import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-react";
+import { Bot, Circle, Database, FileText, GitCompare, Home, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft } from "lucide-react";
 import TitleBarCenter from "./components/TitleBarCenter";
@@ -45,6 +45,14 @@ import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import RootPickerModal from "./components/RootPickerModal";
 import { decideTargetRoot } from "./utils/targetRoot";
+import DiffEditorView from "./components/DiffEditorView";
+import {
+  canCompareDocument,
+  compareCandidates,
+  diffTabId,
+  diffTabTitle,
+  isDocumentNotFound,
+} from "./utils/compareRoots";
 import type { SearchMatch } from "./components/SearchPanel";
 import {
   SEARCH_SCOPE_KEY,
@@ -122,7 +130,7 @@ const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 interface Tab {
   id: string;
-  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome";
+  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome" | "diff";
   title: string;
   content: string;
   savedContent: string;
@@ -138,6 +146,9 @@ interface Tab {
    * until then, same as any tab not backed by a server document. */
   readOnly?: boolean;
   readOnlyReason?: string;
+  /** Only for kind "diff" (T4.1): `content` is the source root's text (modified side), `original`
+   * the other root's. Never saved, never dirty (savedContent === content), not persisted in the session. */
+  diff?: { docName: string; original: string };
 }
 
 function isDirty(tab: Tab): boolean {
@@ -1306,6 +1317,74 @@ function App() {
     setRootPicker(null);
   }
 
+  /** "Comparar com…": asks for another root, fetches the same document there and opens a read-only
+   * diff tab (other root on the left, `source.content` on the right). */
+  async function compareDocumentWithRoot(source: {
+    connectionId: string;
+    namespace: string;
+    docName: string;
+    /** Buffer to compare (a tab's current text, even if dirty); fetched from the source root if omitted. */
+    content?: string;
+  }) {
+    if (!canCompareDocument(source, scopeRoots)) {
+      appendLog("Comparar com…: é preciso um documento de código e ao menos duas raízes no workspace.", "warn");
+      return;
+    }
+    const candidates = compareCandidates(scopeRoots, source);
+    const other =
+      candidates.length === 1
+        ? candidates[0]
+        : await new Promise<ScopeRoot | null>((resolve) => {
+            rootPickerResolve.current = resolve;
+            setRootPicker({ roots: candidates, purpose: "comparar" });
+          });
+    if (!other) return;
+    const otherLabel = scopeLabelOf(other.connectionId, other.namespace);
+    let original: string;
+    try {
+      const doc = await window.electronAPI.atelier.getDocument(other.connectionId, other.namespace, source.docName);
+      original = doc.content.join("\n");
+    } catch (error) {
+      const message = isDocumentNotFound(error)
+        ? `${source.docName} não existe em ${otherLabel}; nada para comparar.`
+        : `Não foi possível ler ${source.docName} de ${otherLabel}: ${(error as Error)?.message ?? error}`;
+      appendLog(message, isDocumentNotFound(error) ? "warn" : "error");
+      void showAlert(message);
+      return;
+    }
+    let modified = source.content;
+    if (modified === undefined) {
+      try {
+        const doc = await window.electronAPI.atelier.getDocument(source.connectionId, source.namespace, source.docName);
+        modified = doc.content.join("\n");
+      } catch (error) {
+        appendLog(`Não foi possível ler ${source.docName}: ${(error as Error)?.message ?? error}`, "error");
+        return;
+      }
+    }
+    const id = diffTabId(source.docName, source, other);
+    const tab: Tab = {
+      id,
+      kind: "diff",
+      title: diffTabTitle(source.docName, otherLabel),
+      content: modified,
+      savedContent: modified,
+      diff: { docName: source.docName, original },
+    };
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? tab : t)) : [...prev, tab]));
+    setActiveTabId(id);
+  }
+
+  function compareTabWithRoot(tab: Tab) {
+    if (tab.kind !== "code" || !tab.connectionId || !tab.namespace || !tab.docName) return;
+    void compareDocumentWithRoot({
+      connectionId: tab.connectionId,
+      namespace: tab.namespace,
+      docName: tab.docName,
+      content: tab.content,
+    });
+  }
+
   async function openSqlFromCommand() {
     const root = await pickTargetRoot("a consulta SQL");
     if (root === undefined) return;
@@ -1907,6 +1986,22 @@ function App() {
       },
     },
     {
+      id: "file.compareWithRoot",
+      title: "Comparar com outra raiz…",
+      category: "Arquivo",
+      when: () =>
+        activeTab?.kind === "code" &&
+        !!activeTab.connectionId &&
+        !!activeTab.namespace &&
+        canCompareDocument(
+          { connectionId: activeTab.connectionId, namespace: activeTab.namespace, docName: activeTab.docName },
+          scopeRoots,
+        ),
+      run: () => {
+        if (activeTab) compareTabWithRoot(activeTab);
+      },
+    },
+    {
       id: "file.apiTester",
       title: "Testar Rotas da API…",
       category: "Arquivo",
@@ -2307,6 +2402,12 @@ function App() {
                   void openApiTesterForDocument(connectionId, namespace, docName)
                 }
                 onOpenAgent={openAgentTab}
+                onCompareDocument={
+                  scopeRoots.length >= 2
+                    ? (connectionId, namespace, docName) =>
+                        void compareDocumentWithRoot({ connectionId, namespace, docName })
+                    : undefined
+                }
                 onOpenSpec={openSpecTab}
                 onSpecDeleted={handleSpecDeleted}
                 onSpecRenamed={handleSpecRenamed}
@@ -2418,6 +2519,7 @@ function App() {
                     {tab.kind === "agent" && <Icon icon={Bot} size={14} />}
                     {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
                     {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
+                    {tab.kind === "diff" && <Icon icon={GitCompare} size={14} />}
                     {tabRoOf(tab).readOnly && <Icon icon={Lock} size={14} />}
                     {tabDisplay.get(tab.id)?.title ?? tab.title}
                     {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
@@ -2476,6 +2578,16 @@ function App() {
                 onCursorChange={cursorStore.set}
               />
             </div>
+            {activeTab?.kind === "diff" && activeTab.diff && (
+              <div className="editor-surface" key={activeTab.id}>
+                <DiffEditorView
+                  docName={activeTab.diff.docName}
+                  original={activeTab.diff.original}
+                  modified={activeTab.content}
+                  theme={themeId}
+                />
+              </div>
+            )}
             {activeTab?.kind === "welcome" && (
               <div className="editor-surface">
                 <WelcomePanel
@@ -2655,6 +2767,14 @@ function App() {
           const menuTab = tabs.find((t) => t.id === tabMenu.tabId);
           if (!menuTab) return null;
           const canReveal = menuTab.kind === "code" && !!menuTab.connectionId && !!menuTab.docName;
+          const canCompare =
+            menuTab.kind === "code" &&
+            !!menuTab.connectionId &&
+            !!menuTab.namespace &&
+            canCompareDocument(
+              { connectionId: menuTab.connectionId, namespace: menuTab.namespace, docName: menuTab.docName },
+              scopeRoots,
+            );
           const run = (action: () => void) => () => {
             setTabMenu(null);
             action();
@@ -2684,6 +2804,12 @@ function App() {
                 onClick={canReveal ? run(() => revealTabInExplorer(menuTab.id)) : undefined}
               >
                 Revelar no explorador
+              </li>
+              <li
+                className={canCompare ? undefined : "disabled"}
+                onClick={canCompare ? run(() => compareTabWithRoot(menuTab)) : undefined}
+              >
+                Comparar com…
               </li>
             </ul>
           );
