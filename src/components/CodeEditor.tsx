@@ -107,7 +107,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
       editorRef.current.addAction({
         id: "objectscript.goToDefinition",
         label: "Ir para definição",
-        keybindings: [monaco.KeyCode.F12],
+        // Alt+F12 too: Monaco's peek can't show the custom-scheme locations this returns.
+        keybindings: [monaco.KeyCode.F12, monaco.KeyMod.Alt | monaco.KeyCode.F12],
         run(ed) {
           const model = ed.getModel();
           const position = ed.getPosition();
@@ -115,6 +116,12 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
           void goToDefinitionAt(model, position);
         },
       });
+      // On a Brazilian ABNT2 keyboard the "/" key reports ABNT_C1, not Slash, so Monaco's built-in
+      // Ctrl+/ (toggle line comment) never fires there.
+      const editorForComment = editorRef.current;
+      editorForComment.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.ABNT_C1, () =>
+        editorForComment.trigger("keyboard", "editor.action.commentLine", null),
+      );
       const editorForCursor = editorRef.current;
       editorForCursor.onDidChangeCursorSelection(() => reportCursor(editorForCursor));
       setReady(true);

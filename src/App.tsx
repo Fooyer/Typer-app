@@ -2130,6 +2130,14 @@ function App() {
       run: () => setQuickOpenOpen(true),
     },
     {
+      id: "file.openAlias",
+      title: "Abrir Classe…",
+      category: "Arquivo",
+      shortcut: "Ctrl+P",
+      hidden: true,
+      run: () => setQuickOpenOpen(true),
+    },
+    {
       id: "file.save",
       title: hasSpec ? "Salvar" : "Salvar e Compilar",
       category: "Arquivo",
@@ -2324,6 +2332,12 @@ function App() {
         ["edit.find", "Localizar", "Ctrl+F", "actions.find"],
         ["edit.replace", "Substituir", "Ctrl+H", "editor.action.startFindReplaceAction"],
         ["edit.gotoLine", "Ir para Linha…", "Ctrl+G", "editor.action.gotoLine"],
+        ["edit.goToDefinition", "Ir para Definição", "F12", "objectscript.goToDefinition"],
+        ["edit.goToSymbol", "Ir para Símbolo no Editor…", "Ctrl+Shift+O", "editor.action.quickOutline"],
+        ["edit.toggleComment", "Alternar Comentário de Linha", "Ctrl+/", "editor.action.commentLine"],
+        ["edit.blockComment", "Alternar Comentário de Bloco", "Shift+Alt+A", "editor.action.blockComment"],
+        ["edit.foldAll", "Recolher Tudo", "Ctrl+K Ctrl+0", "editor.foldAll"],
+        ["edit.unfoldAll", "Expandir Tudo", "Ctrl+K Ctrl+J", "editor.unfoldAll"],
       ] as const
     ).map(
       ([id, title, shortcut, actionId]): Command => ({
@@ -2383,6 +2397,38 @@ function App() {
       },
     },
     {
+      id: "tabs.closeAlias",
+      title: "Fechar aba",
+      category: "Abas",
+      shortcut: "Ctrl+F4",
+      hidden: true,
+      run: () => {
+        if (activeTabId) closeTab(activeTabId);
+      },
+    },
+    {
+      id: "tabs.nextAlias",
+      title: "Próxima aba",
+      category: "Abas",
+      shortcut: "Ctrl+PageDown",
+      hidden: true,
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, 1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
+      id: "tabs.previousAlias",
+      title: "Aba anterior",
+      category: "Abas",
+      shortcut: "Ctrl+PageUp",
+      hidden: true,
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, -1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
       id: "tabs.next",
       title: "Próxima aba",
       category: "Abas",
@@ -2436,7 +2482,20 @@ function App() {
     },
     {
       label: "Editar",
-      items: ["edit.undo", "edit.redo", "-", "edit.find", "edit.replace", "edit.gotoLine"],
+      items: [
+        "edit.undo",
+        "edit.redo",
+        "-",
+        "edit.find",
+        "edit.replace",
+        "edit.gotoLine",
+        "-",
+        "edit.goToDefinition",
+        "edit.goToSymbol",
+        "-",
+        "edit.toggleComment",
+        "edit.blockComment",
+      ],
     },
     {
       label: "Ver",

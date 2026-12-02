@@ -67,3 +67,13 @@ describe("matchesShortcut", () => {
     expect(matchesShortcut(ev("Shift", { shiftKey: true }), "Shift+Tab")).toBe(false);
   });
 });
+
+describe("tab and quick-open aliases", () => {
+  const ev = (key: string, ctrlKey = true) => ({ key, ctrlKey, metaKey: false, altKey: false, shiftKey: false });
+  it("matches Ctrl+PageDown / Ctrl+PageUp / Ctrl+F4 / Ctrl+P", () => {
+    expect(matchesShortcut(ev("PageDown"), "Ctrl+PageDown")).toBe(true);
+    expect(matchesShortcut(ev("PageUp"), "Ctrl+PageUp")).toBe(true);
+    expect(matchesShortcut(ev("F4"), "Ctrl+F4")).toBe(true);
+    expect(matchesShortcut(ev("p"), "Ctrl+P")).toBe(true);
+  });
+});
