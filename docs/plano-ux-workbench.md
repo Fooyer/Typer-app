@@ -141,7 +141,7 @@ cada fase.
   explorador (filtro, arquivos de sistema, recolher, atualizar) fica **uma só, no topo**, e vale para
   todas as raízes; documentos, carregamento, erro e pastas expandidas são por raiz.
 
-  - [ ] **T3.3a Extrair `RootExplorer` (sem mudar comportamento).** `components/RootExplorer.tsx`
+  - [x] **T3.3a Extrair `RootExplorer` (sem mudar comportamento).** `components/RootExplorer.tsx`
     recebe `{ connectionId, namespace, filter, showSystemFiles, activeDocument }` e cuida de uma
     raiz: hook `useRootDocuments` (lista, carregando, erro, recarregar; atualiza o índice de classes),
     `FileExplorer`, menu de contexto, novo arquivo/classe, renomear, mover, excluir, exportar. Handle
