@@ -167,6 +167,20 @@ cada fase.
   documento está aberto em duas raízes (`User.Foo.cls — DEV`). Quick Open e Busca ganham seletor
   de escopo (raiz atual / todas / uma raiz). SQL, API Tester e Agente usam a raiz da aba ativa ou
   pedem para escolher.
+
+  Dividida em 3 commits (ordem obrigatória). A "raiz" de uma aba é a do workspace ativo com o mesmo
+  `connectionId` + `namespace` da aba (abas não guardam id de raiz).
+
+  - [ ] **T3.5a Abas.** Faixa/ponto na cor do ambiente da conexão da aba (`connectionMeta`). Quando o
+    mesmo `docName` está aberto em mais de uma conexão+namespace, o título ganha sufixo
+    (`User.Foo.cls — DEV`): rótulo da raiz, senão o menor entre namespace / nome da conexão que
+    distingue. Lógica pura em `utils/tabTitles.ts` (testado).
+  - [ ] **T3.5b Escopo no Quick Open e na Busca.** Seletor "Raiz atual / Todas as raízes / <raiz>".
+    Quick Open lista classes por raiz (índice de classes por fonte) e abre na raiz escolhida; a
+    Busca roda em cada raiz do escopo e agrupa resultados por raiz; abrir resultado usa a raiz dele.
+  - [ ] **T3.5c SQL, API Tester e Agente.** Usam a raiz da aba ativa; sem raiz na aba ativa e com
+    mais de uma raiz no workspace, um seletor rápido pergunta qual. A aba SQL abre com a conexão e o
+    namespace da raiz já escolhidos.
 - [ ] **T3.6 Segurança em produção.** Em raiz de conexão `prod`: faixa colorida na barra de
   título/abas, confirmação antes de salvar+compilar e antes de executar SQL; raiz "Só leitura"
   bloqueia edição (editor readOnly com motivo).
