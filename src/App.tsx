@@ -113,8 +113,8 @@ import {
   type AgentPosition,
 } from "./utils/agentDockPreference";
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
-import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
-import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
+import { setDefinitionNavigator } from "./monaco/classReferenceNavigation";
+import type { MemberKind } from "./monaco/definitionTarget";
 import { setClassMemberProvider, type ClassMember } from "./monaco/classMembers";
 import { setTypeParameterProvider } from "./monaco/typeParameters";
 import type { ConnectionProfile, StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
@@ -382,6 +382,7 @@ function App() {
         connectionId: activeTab.connectionId,
         namespace: activeTab.namespace,
         docName: activeTab.docName,
+        line: cursorStore.get()?.line,
       });
     }
     setNav(navPush(next, destination));
@@ -717,22 +718,21 @@ function App() {
     namespace: string,
     name: string,
     content: string,
-    methodName?: string,
+    line?: number,
+    column?: number,
   ) {
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === name,
     );
     if (existing) {
-      const line = methodName ? (findMethodLine(existing.content, methodName) ?? undefined) : undefined;
       recordNav({ connectionId, namespace, docName: name, line });
       setActiveTabId(existing.id);
-      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line, column));
       return;
     }
     const id = `doc-${nextTabId.current++}`;
-    const newLine = methodName ? (findMethodLine(content, methodName) ?? undefined) : undefined;
-    recordNav({ connectionId, namespace, docName: name, line: newLine });
+    recordNav({ connectionId, namespace, docName: name, line });
     setTabs((prev) => [
       ...prev,
       {
@@ -749,78 +749,13 @@ function App() {
     setActiveTabId(id);
     appendLog(`${name} aberto (${namespace}).`, "success");
     applyReadOnlyStatus(id, connectionId, namespace, name);
-    if (newLine) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, newLine));
+    if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line, column));
   }
 
-  /** Walks up `className`'s `Extends` chain (breadth-first, one visit per class) looking for a
-   * class that declares `methodName` directly — so F12 on `..Method`/`##class(X).Method` still
-   * finds it when it's actually inherited (e.g. `%PurgeIndices`/`%BuildIndices` from
-   * `%Persistent`), not just when `className` declares it itself. Reuses an already-open tab's
-   * content instead of refetching it. Best-effort: a superclass with no fetchable source (a
-   * compiled-only system class, a typo, no permission) is skipped rather than aborting the search. */
-  async function findMethodOwner(
-    connectionId: string,
-    namespace: string,
-    className: string,
-    methodName: string,
-  ): Promise<{ className: string; content: string } | null> {
-    const visited = new Set<string>();
-    const queue: string[] = [className];
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      const key = current.toLowerCase();
-      if (visited.has(key)) continue;
-      visited.add(key);
-
-      const openTab = tabs.find(
-        (tab) =>
-          tab.connectionId === connectionId &&
-          tab.namespace === namespace &&
-          tab.docName === `${current}.cls`,
-      );
-      let resolvedName = current;
-      let content: string;
-      if (openTab) {
-        content = openTab.content;
-      } else {
-        const fetched = await fetchClassSourceWithSystemAlias(connectionId, namespace, current);
-        if (!fetched) continue;
-        resolvedName = fetched.resolvedName;
-        content = fetched.content;
-      }
-
-      if (findMethodLine(content, methodName)) return { className: resolvedName, content };
-      queue.push(...parseSuperclasses(content));
-    }
-    return null;
-  }
-
-  /** `Extends %Persistent` etc. is a compiler shorthand — the document is actually stored as
-   * `%Library.Persistent.cls`, so a bare `%Name` superclass that 404s on its own name gets one
-   * retry under `%Library.<Name>` before `findMethodOwner` gives up on that branch. */
-  async function fetchClassSourceWithSystemAlias(
-    connectionId: string,
-    namespace: string,
-    className: string,
-  ): Promise<{ resolvedName: string; content: string } | null> {
-    try {
-      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, `${className}.cls`);
-      return { resolvedName: className, content: doc.content.join("\n") };
-    } catch {
-      if (!/^%[^.]+$/.test(className)) return null;
-      const qualified = `%Library.${className.slice(1)}`;
-      try {
-        const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, `${qualified}.cls`);
-        return { resolvedName: qualified, content: doc.content.join("\n") };
-      } catch {
-        return null;
-      }
-    }
-  }
-
+  /** Opens a class by its full name (Quick Open / workspace restore). Go to Definition goes through
+   * the definition navigator instead, which also resolves short names and members. */
   async function openClassByName(
     className: string,
-    methodName?: string,
     target?: { connectionId: string; namespace: string },
   ) {
     if (!hasElectronAPI) return;
@@ -833,42 +768,21 @@ function App() {
       return;
     }
     const { connectionId, namespace } = context;
-
-    let targetClassName = className;
-    let ownerContent: string | null = null;
-    if (methodName) {
-      const owner = await findMethodOwner(connectionId, namespace, className, methodName);
-      if (owner) {
-        targetClassName = owner.className;
-        ownerContent = owner.content;
-      } else {
-        appendLog(
-          `Método "${methodName}" não encontrado em ${className} nem em suas classes-mãe.`,
-          "error",
-        );
-      }
-    }
-
-    const docName = `${targetClassName}.cls`;
+    const docName = `${className}.cls`;
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
     );
     if (existing) {
-      const line = methodName ? (findMethodLine(existing.content, methodName) ?? undefined) : undefined;
-      recordNav({ connectionId, namespace, docName, line });
+      recordNav({ connectionId, namespace, docName });
       setActiveTabId(existing.id);
-      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
       return;
     }
-    appendLog(`Abrindo definição de ${targetClassName}…`);
     try {
-      const content =
-        ownerContent ??
-        (await window.electronAPI.atelier.getDocument(connectionId, namespace, docName)).content.join("\n");
-      handleOpenDocument(connectionId, namespace, docName, content, methodName);
+      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
+      handleOpenDocument(connectionId, namespace, docName, doc.content.join("\n"));
     } catch (error) {
-      appendLog(`Não foi possível abrir "${targetClassName}": ${(error as Error).message}`, "error");
+      appendLog(`Não foi possível abrir "${className}": ${(error as Error).message}`, "error");
     }
   }
 
@@ -1989,8 +1903,91 @@ function App() {
   }, [tabMenu]);
 
   useEffect(() => {
-    setClassReferenceOpener((className, methodName) => void openClassByName(className, methodName));
-    return () => setClassReferenceOpener(null);
+    const context = getActiveServerContext();
+    const findOpenTab = (docName: string) =>
+      context
+        ? tabs.find(
+            (tab) =>
+              tab.connectionId === context.connectionId &&
+              tab.namespace === context.namespace &&
+              tab.docName?.toLowerCase() === docName.toLowerCase(),
+          )
+        : undefined;
+    const query = async (sql: string, params: unknown[]) => {
+      if (!hasElectronAPI || !context) return [];
+      try {
+        return (await window.electronAPI.atelier.query(context.connectionId, context.namespace, sql, params)).rows;
+      } catch {
+        return [];
+      }
+    };
+    const ORIGIN_TABLES: Record<MemberKind, string[]> = {
+      method: ["CompiledMethod", "CompiledQuery"],
+      property: ["CompiledProperty"],
+      parameter: ["CompiledParameter"],
+      any: ["CompiledMethod", "CompiledProperty", "CompiledParameter", "CompiledQuery", "CompiledIndex", "CompiledXData"],
+    };
+    setDefinitionNavigator({
+      host: {
+        async fetchDocument(docName) {
+          const open = findOpenTab(docName);
+          if (open) return open.content;
+          if (!hasElectronAPI || !context) return null;
+          try {
+            const doc = await window.electronAPI.atelier.getDocument(context.connectionId, context.namespace, docName);
+            return doc.content.join("\n");
+          } catch {
+            return null;
+          }
+        },
+        async memberOrigin(className, member, kind) {
+          const results = await Promise.all(
+            ORIGIN_TABLES[kind].map((table) =>
+              query(`SELECT Origin FROM %Dictionary.${table} WHERE parent = ? AND Name = ?`, [className, member]),
+            ),
+          );
+          for (const rows of results) if (rows[0]?.Origin) return String(rows[0].Origin);
+          return null;
+        },
+        async propertyType(className, property) {
+          const rows = await query(
+            "SELECT Type FROM %Dictionary.CompiledProperty WHERE parent = ? AND Name = ?",
+            [className, property],
+          );
+          return rows[0]?.Type ? String(rows[0].Type) : null;
+        },
+      },
+      open({ docName, line, column, content }) {
+        if (!activeTab) return;
+        if (docName === null || docName.toLowerCase() === activeTab.docName?.toLowerCase()) {
+          if (activeTab.connectionId && activeTab.namespace && activeTab.docName) {
+            recordNav({
+              connectionId: activeTab.connectionId,
+              namespace: activeTab.namespace,
+              docName: activeTab.docName,
+              line,
+            });
+          }
+          codeEditorRef.current?.revealLine(activeTab.id, line, column);
+          return;
+        }
+        if (!context) {
+          appendLog(`Não é possível abrir "${docName}": nenhum servidor conectado.`, "error");
+          return;
+        }
+        const open = findOpenTab(docName);
+        handleOpenDocument(
+          context.connectionId,
+          context.namespace,
+          open?.docName ?? docName,
+          open?.content ?? content ?? "",
+          line,
+          column,
+        );
+      },
+      notify: (message) => appendLog(message, "error"),
+    });
+    return () => setDefinitionNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, tabs]);
 
@@ -3245,7 +3242,7 @@ function App() {
           labelOf={scopeLabelOf}
           onOpen={(entry) => {
             setQuickOpenOpen(false);
-            void openClassByName(entry.className, undefined, entry);
+            void openClassByName(entry.className, entry);
           }}
           onClose={() => setQuickOpenOpen(false)}
           onSwitchToCommands={(rest) => {

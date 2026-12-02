@@ -6,9 +6,7 @@ import {
 } from "../monaco/objectscript-language";
 import { registerObjectScriptCompletion } from "../monaco/objectscript-completion";
 import {
-  extractClassNameAt,
-  extractMethodReferenceAt,
-  goToClassReference,
+  goToDefinitionAt,
   registerObjectScriptDefinition,
 } from "../monaco/classReferenceNavigation";
 import { registerObjectScriptSymbols } from "../monaco/objectscriptSymbols";
@@ -40,7 +38,7 @@ export interface CodeEditorHandle {
   getSelectedText: () => string;
   insertTextAtCursor: (text: string) => void;
   setTabContent: (tabId: string, content: string) => void;
-  revealLine: (tabId: string, line: number) => void;
+  revealLine: (tabId: string, line: number, column?: number) => void;
   /** Replaces whole lines (1-based, inclusive) through the model's undo stack. */
   replaceLines: (tabId: string, startLine: number, endLine: number, text: string) => boolean;
   runAction: (actionId: string) => void;
@@ -103,24 +101,18 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
         fontSize: 14,
         theme,
       });
-      // Monaco's bundled "go to definition" contribution (the F12 action) isn't included in this
-      // build of monaco-editor — only the Ctrl+click-on-hover-link variant is. This action gives
-      // F12 the same behavior directly, reusing the same class-reference lookup either way.
+      // F12 resolves directly (same path as Ctrl+click, which goes through the definition provider
+      // in classReferenceNavigation.ts): ..Method, ##class(X).Method, variable.Method, $$$Macro,
+      // labels, routines, includes, short class names and inherited members.
       editorRef.current.addAction({
-        id: "objectscript.goToClassDefinition",
-        label: "Ir para definição da classe",
+        id: "objectscript.goToDefinition",
+        label: "Ir para definição",
         keybindings: [monaco.KeyCode.F12],
         run(ed) {
           const model = ed.getModel();
           const position = ed.getPosition();
           if (!model || !position) return;
-          const methodRef = extractMethodReferenceAt(model, position);
-          if (methodRef) {
-            goToClassReference(methodRef.className, methodRef.methodName);
-            return;
-          }
-          const className = extractClassNameAt(model, position);
-          if (className) goToClassReference(className);
+          void goToDefinitionAt(model, position);
         },
       });
       const editorForCursor = editorRef.current;
@@ -282,13 +274,13 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
       }
       return true;
     },
-    revealLine: (tabId: string, line: number) => {
+    revealLine: (tabId: string, line: number, column = 1) => {
       const editor = editorRef.current;
       const model = modelsRef.current.get(tabId);
       if (!editor || !model) return;
       if (editor.getModel() !== model) editor.setModel(model);
       const clampedLine = Math.min(Math.max(1, line), model.getLineCount());
-      const position = { lineNumber: clampedLine, column: 1 };
+      const position = { lineNumber: clampedLine, column };
       editor.revealLineInCenter(clampedLine);
       editor.setPosition(position);
       editor.focus();
