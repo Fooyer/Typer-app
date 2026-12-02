@@ -110,7 +110,7 @@ cada fase.
     submenus de um único menu **Controle de Código** (só aparece se houver itens). **Arquivo →
     Preferências ▸** Configurações…, Tema ▸, Importar Tema… (saem de Ver/Arquivo).
     *Aceite:* barra final = Arquivo · Editar · Ver · Agente · [Controle de Código] · Ajuda.
-- [ ] **T2.2 MenuBar acessível.** Alt foca a barra; ←/→ entre menus, ↑/↓ nos itens, Enter/Esc,
+- [x] **T2.2 MenuBar acessível.** Alt foca a barra; ←/→ entre menus, ↑/↓ nos itens, Enter/Esc,
   → abre submenu; separadores; `role="menubar"/"menu"/"menuitem"`.
 - [ ] **T2.3 Barra de título.** Centro: Command Center ("Buscar… — conexão / namespace") que abre
   Quick Open; digitar `>` vira paleta. Chip de contexto (conexão · namespace, cor do ambiente) com

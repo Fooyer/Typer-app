@@ -207,8 +207,10 @@ body {
 }
 
 .titlebar button.menu-bar-label:hover,
-.titlebar button.menu-bar-label.open {
+.titlebar button.menu-bar-label.open,
+.titlebar button.menu-bar-label:focus-visible {
   background: var(--bg-hover);
+  outline: none;
 }
 
 .menu-dropdown {
@@ -239,8 +241,10 @@ body {
   white-space: nowrap;
 }
 
-.menu-item:hover {
+.menu-item:hover,
+.menu-item:focus-visible {
   background: var(--bg-menu-selection);
+  outline: none;
 }
 
 .menu-item.disabled {
@@ -248,7 +252,8 @@ body {
   cursor: default;
 }
 
-.menu-item.disabled:hover {
+.menu-item.disabled:hover,
+.menu-item.disabled:focus-visible {
   background: none;
 }
 
