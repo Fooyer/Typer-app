@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronRight, Pencil, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Pencil, X } from "lucide-react";
 import { Icon } from "./Icon";
 import { cursorStore } from "../utils/cursorStore";
 import {
@@ -19,6 +19,8 @@ interface ClassInspectorProps {
   onApplyEdit?: (member: UdlMember, changes: MemberChanges) => boolean;
   /** When set the tab/root is read-only: editing is disabled and this is the tooltip. */
   readOnlyReason?: string;
+  /** Opens the Studio-style Inspector tab for this class. */
+  onOpenStudio?: () => void;
   onClose: () => void;
 }
 
@@ -198,6 +200,7 @@ export default function ClassInspector({
   onReveal,
   onApplyEdit,
   readOnlyReason,
+  onOpenStudio,
   onClose,
 }: ClassInspectorProps) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -248,6 +251,17 @@ export default function ClassInspector({
     <aside className="class-inspector" aria-label="Inspetor de classe">
       <div className="class-inspector-head">
         <span>Inspetor de classe</span>
+        {onOpenStudio && (
+          <button
+            type="button"
+            className="class-inspector-close"
+            onClick={onOpenStudio}
+            title="Abrir Inspector (Studio) em uma aba"
+            aria-label="Abrir Inspector (Studio)"
+          >
+            <Icon icon={ExternalLink} size={14} />
+          </button>
+        )}
         <button
           type="button"
           className="class-inspector-close"

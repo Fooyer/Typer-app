@@ -5135,3 +5135,122 @@ button.status-update {
   font-size: 11px;
   cursor: pointer;
 }
+
+/* ---- Studio-style Inspector tab (StudioInspector.tsx) ---- */
+.studio-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+  background: var(--bg-editor, var(--bg));
+  font-size: 12px;
+}
+
+.studio-inspector-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  color: var(--text-h);
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-inspector-extends,
+.studio-inspector-count {
+  color: var(--text);
+  opacity: 0.8;
+}
+
+.studio-inspector-error {
+  color: var(--color-error);
+}
+
+.studio-inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.studio-inspector-grid td {
+  max-width: none;
+  overflow: visible;
+}
+
+.studio-inspector-set {
+  font-weight: 700;
+  color: var(--text-h);
+}
+
+.studio-inspector-unknown {
+  opacity: 0.7;
+}
+
+.studio-inspector-row-focused {
+  background: var(--bg-hover);
+}
+
+.studio-inspector-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-weight: inherit;
+}
+
+.studio-inspector-data {
+  border-top: 1px solid var(--border);
+}
+
+.studio-inspector-node {
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-inspector-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+}
+
+.studio-inspector-node-name {
+  flex: 1;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.studio-inspector-node-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 10px 32px;
+}
+
+.studio-inspector-node-body label {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-inspector-node-body > .ui-btn {
+  align-self: flex-start;
+}
+
+.studio-inspector-actions {
+  white-space: nowrap;
+}
+
+.studio-inspector-desc {
+  flex: 0 0 auto;
+  height: 70px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+.studio-inspector-desc-text {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 10px;
+}

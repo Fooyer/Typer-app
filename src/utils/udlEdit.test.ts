@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parseUdlClass, type UdlMember } from "./udlClass";
 import {
+  applyClassHeaderEdit,
   applyMemberEdit,
+  computeClassHeaderEdit,
   computeMemberEdit,
   removeKeyword,
   renderKeywords,
@@ -213,5 +215,41 @@ describe("applyMemberEdit", () => {
       endLine: m.headerEndLine,
       text: "Property Name As %Integer [ Required ];",
     });
+  });
+});
+
+describe("computeClassHeaderEdit / applyClassHeaderEdit", () => {
+  it("adds a keyword group to a bare class header", () => {
+    const text = "Class My.A Extends %Persistent\n{\n}\n";
+    const out = applyClassHeaderEdit(text, [{ name: "Abstract" }]);
+    expect(out).toBe("Class My.A Extends %Persistent [ Abstract ]\n{\n}\n");
+  });
+
+  it("replaces and removes keywords, keeping Extends and the brace line", () => {
+    const text = "Class My.A Extends (%Persistent, %Populate) [ Abstract ]\n{\n}\n";
+    expect(applyClassHeaderEdit(text, [{ name: "Final" }, { name: "SqlTableName", value: "T" }])).toBe(
+      "Class My.A Extends (%Persistent, %Populate) [ Final, SqlTableName = T ]\n{\n}\n",
+    );
+    expect(applyClassHeaderEdit(text, [])).toBe("Class My.A Extends (%Persistent, %Populate)\n{\n}\n");
+  });
+
+  it("handles a brace on the same line and CRLF", () => {
+    expect(applyClassHeaderEdit("Class A [ Abstract ] {\r\n}\r\n", [{ name: "Final" }])).toBe(
+      "Class A [ Final ] {\r\n}\r\n",
+    );
+  });
+
+  it("handles a multi-line header", () => {
+    const text = "Class My.A Extends %Persistent\n  [ Abstract,\n    Final ]\n{\n}\n";
+    const edit = computeClassHeaderEdit(text, [{ name: "Final" }]);
+    expect(edit).toEqual({ startLine: 1, endLine: 4, text: "Class My.A Extends %Persistent [ Final ]\n{" });
+    expect(parseUdlClass(applyClassHeaderEdit(text, [{ name: "Final" }])!).keywords).toEqual([{ name: "Final" }]);
+  });
+
+  it("keeps imports above and returns null without a class", () => {
+    expect(applyClassHeaderEdit("Include %occInclude\nClass A\n{\n}\n", [{ name: "Final" }])).toBe(
+      "Include %occInclude\nClass A [ Final ]\n{\n}\n",
+    );
+    expect(computeClassHeaderEdit("nothing here", [])).toBeNull();
   });
 });

@@ -123,3 +123,79 @@ export function applyMemberEdit(text: string, member: UdlMember, changes: Member
   const endIdx = edit.endLine - 1;
   return [...parts.slice(0, 2 * startIdx), replacement, ...parts.slice(2 * endIdx + 1)].join("");
 }
+
+// --- class header (`Class Name Extends X [ keywords ]`) ---
+
+/** Removes the last top-level `[ ... ]` group of a class header; returns the rest (whitespace collapsed). */
+function stripKeywordGroup(text: string): string {
+  let inStr = false;
+  let paren = 0;
+  let last: { start: number; end: number } | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "[" && paren === 0) {
+      let depth = 0;
+      let str = false;
+      let end = -1;
+      for (let j = i; j < text.length; j++) {
+        const c = text[j];
+        if (str) {
+          if (c === '"') str = false;
+        } else if (c === '"') str = true;
+        else if (c === "[") depth++;
+        else if (c === "]" && --depth === 0) {
+          end = j;
+          break;
+        }
+      }
+      if (end === -1) break;
+      last = { start: i, end };
+      i = end;
+    }
+  }
+  const rest = last ? text.slice(0, last.start) + " " + text.slice(last.end + 1) : text;
+  return rest.replace(/\s+/g, " ").trim();
+}
+
+/** Computes the line replacement that sets the class-level keyword list; null when there is no class. */
+export function computeClassHeaderEdit(text: string, keywords: UdlKeyword[]): MemberEdit | null {
+  const info = parseUdlClass(text);
+  if (!info.name || info.startLine < 1) return null;
+  const parts = text.split(/(\r\n|\n)/);
+  const lines = parts.filter((_, i) => i % 2 === 0);
+  const startIdx = info.startLine - 1;
+  const scan = scanHeader(lines, startIdx, lines[startIdx].search(/\S/), true);
+  if (scan.terminator !== "{" || scan.endLine !== info.headerEndLine - 1) return null;
+
+  const indent = /^\s*/.exec(lines[startIdx])![0];
+  const lastLine = lines[scan.endLine];
+  const prefix = lastLine.slice(0, scan.endCol);
+  const tail = lastLine.slice(scan.endCol);
+  const eol = parts[2 * startIdx + 1] ?? parts.find((_, i) => i % 2 === 1) ?? "\n";
+  const kw = renderKeywords(keywords);
+  const base = stripKeywordGroup(scan.text);
+  const header = kw ? `${base} ${kw}` : base;
+
+  const replacement =
+    scan.endLine > startIdx && prefix.trim() === ""
+      ? `${indent}${header}${eol}${prefix}${tail}`
+      : `${indent}${header} ${tail}`;
+  return { startLine: info.startLine, endLine: info.headerEndLine, text: replacement };
+}
+
+/** Returns the full new text, or null when the class header can't be edited. */
+export function applyClassHeaderEdit(text: string, keywords: UdlKeyword[]): string | null {
+  const edit = computeClassHeaderEdit(text, keywords);
+  if (!edit) return null;
+  const parts = text.split(/(\r\n|\n)/);
+  const eol = parts.find((_, i) => i % 2 === 1) ?? "\n";
+  const replacement = edit.text.replace(/\r?\n/g, eol);
+  return [...parts.slice(0, 2 * (edit.startLine - 1)), replacement, ...parts.slice(2 * (edit.endLine - 1) + 1)].join("");
+}

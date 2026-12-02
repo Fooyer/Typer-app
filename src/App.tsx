@@ -5,7 +5,7 @@ import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
 import { getConnectionMeta, subscribeConnectionMeta, environmentColor } from "./utils/connectionMeta";
 import { confirmDialog } from "./components/ConfirmModal";
 import { createSessionSkips, effectiveReadOnly, isProdEnvironment, shouldConfirmProd } from "./utils/prodSafety";
-import { Bot, Circle, Database, FileText, GitCompare, Home, Lock, PlugZap, X } from "lucide-react";
+import { Bot, Circle, Database, FileText, GitCompare, Home, ListTree, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft, Repeat } from "lucide-react";
 import TitleBarCenter from "./components/TitleBarCenter";
@@ -30,6 +30,7 @@ import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
 import ApiTester from "./components/ApiTester";
 import ClassInspector from "./components/ClassInspector";
+import StudioInspector from "./components/StudioInspector";
 import { computeMemberEdit } from "./utils/udlEdit";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
 import ConnectionsPanel, {
@@ -147,7 +148,7 @@ const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 interface Tab {
   id: string;
-  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome" | "diff";
+  kind: "code" | "sql" | "api" | "agent" | "spec" | "welcome" | "diff" | "inspector";
   title: string;
   content: string;
   savedContent: string;
@@ -166,6 +167,9 @@ interface Tab {
   /** Only for kind "diff" (T4.1): `content` is the source root's text (modified side), `original`
    * the other root's. Never saved, never dirty (savedContent === content), not persisted in the session. */
   diff?: { docName: string; original: string };
+  /** Only for kind "inspector": id of the .cls code tab this Studio-style Inspector edits. Never
+   * saved, never dirty, not persisted in the session; closed together with its source tab. */
+  sourceTabId?: string;
 }
 
 function isDirty(tab: Tab): boolean {
@@ -1572,6 +1576,22 @@ function App() {
     setActiveTabId(id);
   }
 
+  function openStudioInspector() {
+    if (!activeTab || activeTab.kind !== "code" || !/\.cls$/i.test(activeTab.docName ?? "")) return;
+    const existing = tabs.find((tab) => tab.kind === "inspector" && tab.sourceTabId === activeTab.id);
+    if (existing) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    const id = `inspector-${nextTabId.current++}`;
+    const className = (activeTab.docName ?? activeTab.title).replace(/\.cls$/i, "");
+    setTabs((prev) => [
+      ...prev,
+      { id, kind: "inspector", title: `Inspector: ${className}`, content: "", savedContent: "", sourceTabId: activeTab.id },
+    ]);
+    setActiveTabId(id);
+  }
+
   function openSpecTab(specPath: string, name: string, content: string) {
     const existing = tabs.find((tab) => tab.kind === "spec" && tab.specPath === specPath);
     if (existing) {
@@ -1642,8 +1662,10 @@ function App() {
   function removeTab(tabId: string) {
     setTabs((prev) => {
       const index = prev.findIndex((tab) => tab.id === tabId);
-      const next = prev.filter((tab) => tab.id !== tabId);
-      if (activeTabId === tabId) {
+      // A source tab takes its Studio Inspector tab with it.
+      const next = prev.filter((tab) => tab.id !== tabId && tab.sourceTabId !== tabId);
+      const activeGone = prev.find((tab) => tab.id === activeTabId)?.sourceTabId === tabId;
+      if (activeTabId === tabId || activeGone) {
         const fallback = next[Math.min(index, next.length - 1)];
         setActiveTabId(fallback ? fallback.id : null);
       }
@@ -1668,6 +1690,8 @@ function App() {
   function removeTabs(ids: string[]) {
     if (ids.length === 0) return;
     const closed = new Set(ids);
+    for (const tab of tabsRef.current) if (tab.sourceTabId && closed.has(tab.sourceTabId)) closed.add(tab.id);
+    ids = [...closed];
     setActiveTabId(nextActiveAfterClose(tabsRef.current, ids, activeTabId));
     setTabs((prev) => prev.filter((tab) => !closed.has(tab.id)));
     setDiagnostics((prev) => {
@@ -1743,7 +1767,11 @@ function App() {
   }
 
   async function saveAndCompile() {
-    const tab = activeTab;
+    // Ctrl+S on a Studio Inspector tab saves the class it edits.
+    const tab =
+      activeTab?.kind === "inspector"
+        ? tabs.find((t) => t.id === activeTab.sourceTabId)
+        : activeTab;
     if (!tab || !tab.connectionId || !tab.namespace || !tab.docName) return;
     const { connectionId, namespace, docName } = tab;
     const ro = effectiveReadOnly(tab, scopeRoots);
@@ -2201,6 +2229,13 @@ function App() {
         }),
     },
     {
+      id: "view.studioInspector",
+      title: "Abrir Inspector (Studio)",
+      category: "Ver",
+      when: () => isClsCodeTab,
+      run: openStudioInspector,
+    },
+    {
       id: "view.output",
       title: "Saída (Output)",
       category: "Ver",
@@ -2417,6 +2452,7 @@ function App() {
         "view.specs",
         "-",
         "view.classInspector",
+        "view.studioInspector",
         "view.revealInExplorer",
         "view.sql",
       ],
@@ -2704,6 +2740,7 @@ function App() {
                     {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
                     {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
                     {tab.kind === "diff" && <Icon icon={GitCompare} size={14} />}
+                    {tab.kind === "inspector" && <Icon icon={ListTree} size={14} />}
                     {tabRoOf(tab).readOnly && <Icon icon={Lock} size={14} />}
                     {tabDisplay.get(tab.id)?.title ?? tab.title}
                     {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
@@ -2784,6 +2821,7 @@ function App() {
                     ) ?? false
                   );
                 }}
+                onOpenStudio={openStudioInspector}
                 onClose={() => {
                   setInspectorOpen(false);
                   saveInspectorOpen(false);
@@ -2800,6 +2838,24 @@ function App() {
                 />
               </div>
             )}
+            {tabs
+              .filter((tab) => tab.kind === "inspector" && tab.id === activeTabId)
+              .map((tab) => {
+                const source = tabs.find((t) => t.id === tab.sourceTabId);
+                if (!source) return null;
+                const ro = effectiveReadOnly(source, scopeRoots);
+                return (
+                  <div className="editor-surface" key={tab.id}>
+                    <StudioInspector
+                      content={source.content}
+                      readOnlyReason={ro.readOnly ? (ro.reason ?? "Documento somente leitura") : undefined}
+                      onReplaceLines={(startLine, endLine, text) =>
+                        codeEditorRef.current?.replaceLines(source.id, startLine, endLine, text) ?? false
+                      }
+                    />
+                  </div>
+                );
+              })}
             {activeTab?.kind === "welcome" && (
               <div className="editor-surface">
                 <WelcomePanel

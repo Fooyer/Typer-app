@@ -226,7 +226,7 @@ VS Code): superfícies chapadas, raio de 4px, cabeçalhos de 11px em caixa alta 
   (em Configurações, persistida em `localStorage` num `utils/agentDockPreference.ts` testado). No
   modo painel, abrir o agente mostra uma coluna redimensionável à direita da área do editor (largura
   persistida), para a raiz da aba ativa, com botão de fechar; abas de agente já abertas continuam.
-- [ ] **T5.3 Inspector estilo Studio em aba.** Nova aba `inspector` ligada a uma aba `.cls`
+- [x] **T5.3 Inspector estilo Studio em aba.** Nova aba `inspector` ligada a uma aba `.cls`
   ("Inspector: Classe"), igual à janela Inspector do Studio: combo de categoria (Class, ForeignKey,
   Index, Method, Parameter, Projection, Property, Query, Trigger, Storage, XData), lista de membros
   e grade Keyword | Valor com todas as keywords conhecidas da categoria (booleanos em True/False,
