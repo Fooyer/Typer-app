@@ -8,6 +8,8 @@ import ApiTester from "./components/ApiTester";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
 import ConnectionsPanel, { type ConnectionsPanelHandle } from "./components/ConnectionsPanel";
 import MenuBar, { type MenuDef } from "./components/MenuBar";
+import { buildMenus, type Command, type MenuLayout } from "./commands/registry";
+import { useCommandDispatcher } from "./commands/useCommandDispatcher";
 import OutputPanel, { type LogLevel, type LogLine, type OutputTab } from "./components/OutputPanel";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import type { SearchMatch } from "./components/SearchPanel";
@@ -1393,37 +1395,6 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        saveActiveTab();
-      }
-      // Tab shortcuts live here until the Phase 2 command registry exists. The listener runs in the
-      // capture phase so Monaco cannot swallow Ctrl+W / Ctrl+Tab.
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "w") {
-        event.preventDefault();
-        if (activeTabId) closeTab(activeTabId);
-      }
-      if (event.ctrlKey && event.key === "Tab") {
-        event.preventDefault();
-        const nextId = cycleTabId(tabsRef.current, activeTabId, event.shiftKey ? -1 : 1);
-        if (nextId) setActiveTabId(nextId);
-      }
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
-        event.preventDefault();
-        openFindInFiles();
-      }
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "o") {
-        event.preventDefault();
-        setQuickOpenOpen(true);
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, activeTabId]);
-
   // Tab context menu: closes on outside click / Escape / resize, and is clamped to the viewport.
   useEffect(() => {
     if (!tabMenu) return;
@@ -1584,60 +1555,146 @@ function App() {
     ? tabs.find((tab) => tab.id === pendingCloseId)
     : undefined;
 
-  const menus: MenuDef[] = [
+  const hasSpec = activeTab?.kind === "spec";
+  const commands: Command[] = [
+    {
+      id: "file.open",
+      title: "Abrir Classe…",
+      category: "Arquivo",
+      shortcut: "Ctrl+O",
+      run: () => setQuickOpenOpen(true),
+    },
+    {
+      id: "file.save",
+      title: hasSpec ? "Salvar" : "Salvar e Compilar",
+      category: "Arquivo",
+      shortcut: "Ctrl+S",
+      when: () => (hasSpec ? !!activeTab?.specPath : !!activeTab?.connectionId),
+      run: saveActiveTab,
+    },
+    {
+      id: "file.exportXml",
+      title: "Exportar Classe como XML…",
+      category: "Arquivo",
+      when: () => activeTab?.kind === "code",
+      run: () => {
+        if (activeTab?.kind !== "code") return;
+        if (hasElectronAPI && activeTab.docName) {
+          connectionsPanelRef.current?.openExportDialog([activeTab.docName]);
+        } else {
+          void exportActiveClassAsXml();
+        }
+      },
+    },
+    {
+      id: "file.apiTester",
+      title: "Testar Rotas da API…",
+      category: "Arquivo",
+      when: () =>
+        activeTab?.kind === "code" &&
+        !!activeTab?.connectionId &&
+        !!activeTab.namespace &&
+        !!activeTab.docName,
+      run: openApiTesterForActiveTab,
+    },
+    {
+      id: "file.importTheme",
+      title: "Importar Tema…",
+      category: "Arquivo",
+      run: () => fileInputRef.current?.click(),
+    },
+    {
+      id: "view.connections",
+      title: "Conexões",
+      category: "Ver",
+      checked: () => panelOpen,
+      run: () => setPanelOpen((open) => !open),
+    },
+    {
+      id: "view.output",
+      title: "Saída (Output)",
+      category: "Ver",
+      checked: () => outputOpen,
+      run: () => setOutputOpen((open) => !open),
+    },
+    {
+      id: "view.revealInExplorer",
+      title: "Revelar no explorador",
+      category: "Ver",
+      run: () => revealTabInExplorer(),
+    },
+    {
+      id: "view.findInFiles",
+      title: "Localizar em Arquivos…",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+F",
+      run: openFindInFiles,
+    },
+    { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: openSqlTab },
+    {
+      id: "view.settings",
+      title: "Configurações…",
+      category: "Ver",
+      run: () => setSettingsOpen(true),
+    },
+    {
+      id: "agent.open",
+      title:
+        activeTab?.connectionId && activeTab?.namespace
+          ? `Abrir agente: ${activeTab.namespace}…`
+          : "Abrir agente…",
+      category: "Agente",
+      when: () => !!activeTab?.connectionId && !!activeTab?.namespace,
+      run: () => {
+        if (activeTab?.connectionId && activeTab?.namespace)
+          openAgentTab(activeTab.connectionId, activeTab.namespace);
+      },
+    },
+    {
+      id: "tabs.close",
+      title: "Fechar aba",
+      category: "Abas",
+      shortcut: "Ctrl+W",
+      run: () => {
+        if (activeTabId) closeTab(activeTabId);
+      },
+    },
+    {
+      id: "tabs.next",
+      title: "Próxima aba",
+      category: "Abas",
+      shortcut: "Ctrl+Tab",
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, 1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+    {
+      id: "tabs.previous",
+      title: "Aba anterior",
+      category: "Abas",
+      shortcut: "Ctrl+Shift+Tab",
+      run: () => {
+        const nextId = cycleTabId(tabsRef.current, activeTabId, -1);
+        if (nextId) setActiveTabId(nextId);
+      },
+    },
+  ];
+  useCommandDispatcher(commands);
+
+  const menuLayout: MenuLayout[] = [
     {
       label: "Arquivo",
-      items: [
-        {
-          label: "Abrir Classe…",
-          shortcut: "Ctrl+O",
-          onSelect: () => setQuickOpenOpen(true),
-        },
-        {
-          label: activeTab?.kind === "spec" ? "Salvar" : "Salvar e Compilar",
-          shortcut: "Ctrl+S",
-          disabled: activeTab?.kind === "spec" ? !activeTab.specPath : !activeTab?.connectionId,
-          onSelect: saveActiveTab,
-        },
-        {
-          label: "Exportar Classe como XML…",
-          disabled: activeTab?.kind !== "code",
-          onSelect: () => {
-            if (activeTab?.kind !== "code") return;
-            if (hasElectronAPI && activeTab.docName) {
-              connectionsPanelRef.current?.openExportDialog([activeTab.docName]);
-            } else {
-              void exportActiveClassAsXml();
-            }
-          },
-        },
-        {
-          label: "Testar Rotas da API…",
-          disabled:
-            activeTab?.kind !== "code" ||
-            !activeTab?.connectionId ||
-            !activeTab.namespace ||
-            !activeTab.docName,
-          onSelect: openApiTesterForActiveTab,
-        },
-        { label: "Importar Tema…", onSelect: () => fileInputRef.current?.click() },
-      ],
+      items: ["file.open", "file.save", "file.exportXml", "file.apiTester", "file.importTheme"],
     },
     {
       label: "Ver",
       items: [
-        { label: "Conexões", checked: panelOpen, onSelect: () => setPanelOpen((open) => !open) },
-        {
-          label: "Saída (Output)",
-          checked: outputOpen,
-          onSelect: () => setOutputOpen((open) => !open),
-        },
-        {
-          label: "Revelar no explorador",
-          onSelect: () => revealTabInExplorer(),
-        },
-        { label: "Localizar em Arquivos…", shortcut: "Ctrl+Shift+F", onSelect: openFindInFiles },
-        { label: "Consulta SQL…", onSelect: openSqlTab },
+        "view.connections",
+        "view.output",
+        "view.revealInExplorer",
+        "view.findInFiles",
+        "view.sql",
         {
           label: "Tema",
           submenu: themes.map((theme) => ({
@@ -1646,25 +1703,14 @@ function App() {
             onSelect: () => selectTheme(theme.id),
           })),
         },
-        { label: "Configurações…", onSelect: () => setSettingsOpen(true) },
+        "view.settings",
       ],
     },
-    {
-      label: "Agente",
-      items: [
-        {
-          label:
-            activeTab?.connectionId && activeTab?.namespace
-              ? `Abrir agente: ${activeTab.namespace}…`
-              : "Abrir agente…",
-          disabled: !activeTab?.connectionId || !activeTab?.namespace,
-          onSelect: () => {
-            if (activeTab?.connectionId && activeTab?.namespace)
-              openAgentTab(activeTab.connectionId, activeTab.namespace);
-          },
-        },
-      ],
-    },
+    { label: "Agente", items: ["agent.open"] },
+  ];
+
+  const menus: MenuDef[] = [
+    ...buildMenus(menuLayout, commands),
     ...studioMenus
       .filter((menu) => menu.items.length > 0)
       .map((menu) => ({

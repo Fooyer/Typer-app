@@ -89,7 +89,7 @@ cada fase.
     *Aceite:* testes de fuzzy (ordem de ranking, sem match, acentos/maiúsculas), keybinding
     (normalização, Meta≡Ctrl, Shift+Tab) e registro (despacho, `when`, `global:false`, menu com id
     desconhecido falha no teste). Nada muda na UI.
-  - [ ] **T2.1b Despachante + menus a partir do registro.** Hook `useCommands()` em
+  - [x] **T2.1b Despachante + menus a partir do registro.** Hook `useCommands()` em
     `src/commands/` monta a lista a cada render (closures sobre o estado atual) e guarda num ref; **um**
     listener `keydown` em captura, registrado uma vez, lê o ref (corrige as deps velhas do
     `useEffect` atual). Migrar Ctrl+S, Ctrl+W, Ctrl+Tab/Ctrl+Shift+Tab, Ctrl+Shift+F, Ctrl+O e todos os

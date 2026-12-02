@@ -33,6 +33,19 @@ export function findCommandForEvent(commands: Command[], e: KeyEventLike): Comma
   );
 }
 
+/**
+ * True when a global command owns this shortcut, even if its when() is false. The dispatcher
+ * swallows claimed shortcuts so a disabled command (e.g. Ctrl+S) never falls through to the
+ * webview's default action.
+ */
+export function isShortcutClaimed(commands: Command[], e: KeyEventLike): boolean {
+  const pressed = eventToShortcut(e);
+  if (pressed === null) return false;
+  return commands.some(
+    (c) => c.shortcut !== undefined && c.global !== false && normalizeShortcut(c.shortcut) === pressed,
+  );
+}
+
 export function buildMenus(layout: MenuLayout[], commands: Command[]): MenuDef[] {
   const byId = new Map(commands.map((c) => [c.id, c]));
 

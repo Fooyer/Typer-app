@@ -45,8 +45,8 @@ function MenuBar({ menus }: MenuBarProps) {
           </button>
           {openMenu === menu.label && (
             <ul className="menu-dropdown">
-              {menu.items.map((item) => (
-                <MenuItemRow key={item.label} item={item} onDone={() => setOpenMenu(null)} />
+              {menu.items.map((item, index) => (
+                <MenuItemRow key={item.separator ? `sep-${index}` : item.label} item={item} onDone={() => setOpenMenu(null)} />
               ))}
             </ul>
           )}
@@ -58,6 +58,8 @@ function MenuBar({ menus }: MenuBarProps) {
 
 function MenuItemRow({ item, onDone }: { item: MenuItem; onDone: () => void }) {
   const [submenuOpen, setSubmenuOpen] = useState(false);
+
+  if (item.separator) return <li className="menu-separator" role="separator" />;
 
   return (
     <li
@@ -78,8 +80,8 @@ function MenuItemRow({ item, onDone }: { item: MenuItem; onDone: () => void }) {
         </span>}
       {item.submenu && submenuOpen && (
         <ul className="menu-dropdown menu-submenu">
-          {item.submenu.map((sub) => (
-            <MenuItemRow key={sub.label} item={sub} onDone={onDone} />
+          {item.submenu.map((sub, index) => (
+            <MenuItemRow key={sub.separator ? `sep-${index}` : sub.label} item={sub} onDone={onDone} />
           ))}
         </ul>
       )}

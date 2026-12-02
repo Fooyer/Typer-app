@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildMenus, findCommandForEvent, type Command, type MenuLayout } from "./registry";
+import { buildMenus, findCommandForEvent, isShortcutClaimed, type Command, type MenuLayout } from "./registry";
 
 const ev = (
   key: string,
@@ -40,6 +40,18 @@ describe("findCommandForEvent", () => {
       cmd("y", { shortcut: "Ctrl+W", when: () => true }),
     ];
     expect(findCommandForEvent(cmds, ev("w", { ctrlKey: true }))?.id).toBe("y");
+  });
+});
+
+describe("isShortcutClaimed", () => {
+  it("claims a shortcut even when its command is disabled", () => {
+    const cmds = [cmd("s", { shortcut: "Ctrl+S", when: () => false })];
+    expect(isShortcutClaimed(cmds, ev("s", { ctrlKey: true }))).toBe(true);
+  });
+  it("does not claim display-only or unknown shortcuts", () => {
+    const cmds = [cmd("f", { shortcut: "Ctrl+F", global: false })];
+    expect(isShortcutClaimed(cmds, ev("f", { ctrlKey: true }))).toBe(false);
+    expect(isShortcutClaimed(cmds, ev("q", { ctrlKey: true }))).toBe(false);
   });
 });
 
