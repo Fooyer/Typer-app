@@ -217,7 +217,7 @@ O "design system" é a linguagem visual do próprio app (tokens de `:root` em `s
 VS Code): superfícies chapadas, raio de 4px, cabeçalhos de 11px em caixa alta como
 `.sidebar-section-header`/`.output-panel-header`, botões `--bg-button`, entradas `--bg-input`.
 
-- [ ] **T5.1 SQL e Agente no padrão visual.** Extrair primitivos compartilhados (`.ui-toolbar`,
+- [x] **T5.1 SQL e Agente no padrão visual.** Extrair primitivos compartilhados (`.ui-toolbar`,
   `.ui-btn`, `.ui-btn-primary`, `.ui-select`, `.ui-input`, `.ui-table`, `.ui-panel-header`) a partir
   do que o resto do app já usa, e reescrever o visual do `SqlRunner` e do `AgentPanel` com eles:
   sem cores fixas fora dos tokens, sem cartões arredondados de 6–12px, densidade do workbench.

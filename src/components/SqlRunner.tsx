@@ -188,8 +188,9 @@ function SqlRunner({
 
   return (
     <div className="sql-runner">
-      <div className="sql-runner-toolbar">
+      <div className="ui-toolbar">
         <select
+          className="ui-select"
           value={connectionId}
           onChange={(event) => selectConnection(event.target.value)}
           title="Conexão"
@@ -202,6 +203,7 @@ function SqlRunner({
           ))}
         </select>
         <select
+          className="ui-select"
           value={namespace}
           onChange={(event) => setNamespace(event.target.value)}
           disabled={!namespaces.length}
@@ -216,7 +218,7 @@ function SqlRunner({
         </select>
         <button
           type="button"
-          className="sql-run-button"
+          className="ui-btn ui-btn-primary sql-run-button"
           onClick={runQuery}
           disabled={running || !connectionId || !namespace}
         >
@@ -231,7 +233,7 @@ function SqlRunner({
         </button>
       </div>
       <textarea
-        className="sql-editor"
+        className="ui-textarea sql-editor"
         value={sql}
         onChange={(event) => setSql(event.target.value)}
         onKeyDown={(event) => {
@@ -246,20 +248,20 @@ function SqlRunner({
       <div className="sql-results">
         {result ? (
           <>
-            <div className="sql-results-bar">
+            <div className="ui-panel-header">
               <span className="sql-results-count">
                 {result.rows.length} linha(s) · {result.columns.length} coluna(s)
                 {elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}
               </span>
-              <button type="button" onClick={clearResult}>
+              <button type="button" className="ui-btn" onClick={clearResult}>
                 Limpar
               </button>
             </div>
             <div className="sql-results-body">
               {sortedRows.length === 0 ? (
-                <p className="sql-results-status">Consulta executada: nenhuma linha retornada.</p>
+                <p className="ui-empty sql-results-status">Consulta executada: nenhuma linha retornada.</p>
               ) : (
-                <table>
+                <table className="ui-table">
                   <thead>
                     <tr>
                       {displayColumns.map((column) => (
@@ -293,7 +295,7 @@ function SqlRunner({
             </div>
           </>
         ) : (
-          <p className={`sql-results-status${error ? " error" : ""}`}>
+          <p className={`ui-empty sql-results-status${error ? " error" : ""}`}>
             {error ? `Erro: ${error}` : "Nenhum resultado ainda. Digite uma consulta e pressione Ctrl+Enter."}
           </p>
         )}

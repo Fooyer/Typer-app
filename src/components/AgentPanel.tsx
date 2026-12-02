@@ -799,18 +799,18 @@ function AgentPanel({
 
   return (
     <div className="agent-panel">
-      <div className="agent-panel-header">
+      <div className="ui-toolbar">
         <span className="agent-panel-namespace">
           <Icon icon={Bot} size={14} /> {namespace}
         </span>
         {aiLabel && (
-          <span className="agent-panel-model-badge" title="Modelo configurado">
+          <span className="ui-badge agent-panel-model-badge" title="Modelo configurado">
             {aiLabel}
           </span>
         )}
         <button
           type="button"
-          className="agent-panel-new-chat-button"
+          className="ui-btn agent-panel-new-chat-button"
           onClick={startNewChat}
           disabled={running || (!sessionId && messages.length === 0)}
           title="Encerrar este chat e começar um novo (o próximo prompt não continua a conversa atual)"
@@ -818,7 +818,7 @@ function AgentPanel({
           🆕 Novo Chat
         </button>
         {resolvingIds.size > 0 && (
-          <span className="agent-panel-saving-badge">
+          <span className="ui-badge agent-panel-saving-badge">
             <span className="agent-panel-saving-spinner" />
             Salvando {resolvingIds.size} alteração(ões)…
           </span>
@@ -831,7 +831,7 @@ function AgentPanel({
             <Icon icon={TriangleAlert} size={14} /> {error}
           </span>
           {error.includes("Só um agente pode rodar por vez") && !running && (
-            <button type="button" className="agent-panel-secondary" onClick={forceResetLock}>
+            <button type="button" className="ui-btn" onClick={forceResetLock}>
               Forçar liberação
             </button>
           )}
@@ -872,7 +872,7 @@ function AgentPanel({
           <div className={`agent-panel-history-drawer${railTab ? " open" : ""}`}>
             {railTab === "chats" && (
               <>
-                <div className="agent-panel-review-header">
+                <div className="ui-panel-header agent-panel-review-header">
                   <h4>Chats anteriores</h4>
                 </div>
                 <div className="agent-panel-chat-session-list">
@@ -913,7 +913,7 @@ function AgentPanel({
             )}
             {changesOpen && (
               <>
-                <div className="agent-panel-review-header">
+                <div className="ui-panel-header agent-panel-review-header">
                   <h4>Alterações{reviews.length ? ` (${reviews.length} rodada(s))` : ""}</h4>
                 </div>
                 <div
@@ -1047,7 +1047,7 @@ function AgentPanel({
                             <Icon icon={TriangleAlert} size={14} /> O agente não responde há mais de {Math.round(STALL_MS / 1000)}s,
                             pode estar travado.
                           </span>
-                          <button type="button" className="agent-panel-secondary" onClick={abort}>
+                          <button type="button" className="ui-btn" onClick={abort}>
                             <Icon icon={Square} size={12} fill="currentColor" /> Parar
                           </button>
                         </div>
@@ -1075,6 +1075,7 @@ function AgentPanel({
 
           <div className="agent-panel-composer">
             <textarea
+              className="ui-textarea"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               placeholder="Peça algo ao agente sobre este namespace…"
@@ -1089,7 +1090,7 @@ function AgentPanel({
             {running ? (
               <button
                 type="button"
-                className="agent-panel-run-button agent-panel-stop-button"
+                className="ui-btn ui-btn-danger"
                 onClick={abort}
               >
                 <Icon icon={Square} size={12} fill="currentColor" /> Parar
@@ -1097,7 +1098,7 @@ function AgentPanel({
             ) : (
               <button
                 type="button"
-                className="agent-panel-run-button"
+                className="ui-btn ui-btn-primary"
                 onClick={runPrompt}
                 disabled={!prompt.trim()}
               >
@@ -1122,21 +1123,21 @@ function AgentPanel({
                 </div>
               </div>
               {pendingWrites.length > 1 && (
-                <span className="agent-review-dialog-count">1 de {pendingWrites.length}</span>
+                <span className="ui-badge">1 de {pendingWrites.length}</span>
               )}
             </div>
             <div className="agent-review-dialog-diff">{renderDiffLines(activeReview.patch)}</div>
             <div className="agent-review-dialog-actions">
               <button
                 type="button"
-                className="agent-panel-secondary"
+                className="ui-btn"
                 onClick={() => resolvePending(activeReview.pendingId, false)}
               >
                 <Icon icon={X} size={14} /> Rejeitar
               </button>
               <button
                 type="button"
-                className="agent-panel-run-button"
+                className="ui-btn ui-btn-primary"
                 onClick={() => resolvePending(activeReview.pendingId, true)}
               >
                 <Icon icon={Check} size={14} /> Aprovar e salvar

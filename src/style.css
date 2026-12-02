@@ -1968,78 +1968,212 @@ button.update-pill-ready:hover {
   cursor: default;
 }
 
-.sql-runner {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  height: 100%;
-  min-height: 0;
-  padding: 14px;
-}
+/* ---- Shared UI primitives (SQL page, Agent page) ------------------------------------------
+ * Flat, compact, VS Code-like building blocks derived from the sidebar sections, the output panel
+ * header and the explorer toolbar. Tokens only, so every theme (dark or light) applies. */
 
-.sql-runner-toolbar {
+.ui-toolbar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+  min-height: 35px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-sidebar);
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
 }
 
-.sql-runner-toolbar select {
+.ui-panel-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-h);
+  border-bottom: 1px solid var(--border);
+}
+
+.ui-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  color: var(--text-sidebar);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.ui-btn:hover:not(:disabled) {
+  color: var(--text-h);
+  background: var(--bg-hover);
+}
+
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ui-btn-primary {
+  color: var(--text-button);
+  background: var(--bg-button);
+  border-color: transparent;
+}
+
+.ui-btn-primary:hover:not(:disabled) {
+  color: var(--text-button);
+  background: var(--bg-button-hover);
+}
+
+.ui-btn-danger {
+  color: var(--color-error);
+  border-color: color-mix(in srgb, var(--color-error) 50%, var(--border));
+}
+
+.ui-btn-danger:hover:not(:disabled) {
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+}
+
+.ui-btn-icon {
+  padding: 4px;
+  border-color: transparent;
+  opacity: 0.75;
+}
+
+.ui-btn-icon:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.ui-select,
+.ui-input,
+.ui-textarea {
   font: inherit;
   font-size: 12px;
   color: var(--text-input);
-  background: var(--bg-dropdown);
+  background: var(--bg-input);
   border: 1px solid var(--border-input);
-  border-radius: 6px;
-  padding: 6px 10px;
-  cursor: pointer;
-  min-width: 150px;
+  border-radius: 4px;
+  padding: 3px 6px;
 }
 
-.sql-runner-toolbar select:disabled {
+.ui-select {
+  min-width: 140px;
+  cursor: pointer;
+}
+
+.ui-select:disabled,
+.ui-input:disabled,
+.ui-textarea:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+  color: var(--text-placeholder);
+}
+
+.ui-select:focus,
+.ui-input:focus,
+.ui-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.ui-textarea {
+  resize: vertical;
+  padding: 6px 8px;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ui-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 10px;
+  text-align: left;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-h);
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-table td {
+  padding: 3px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--text-badge);
+  background: var(--bg-badge);
+}
+
+.ui-empty {
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* ---- SQL page ---- */
+
+.sql-runner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
 }
 
 .sql-run-button {
   margin-left: auto;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--text-button);
-  background: var(--bg-button);
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.1s ease;
-}
-
-.sql-run-button:hover:not(:disabled) {
-  background: var(--bg-button-hover);
-}
-
-.sql-run-button:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.sql-run-button:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 .sql-run-spinner {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, var(--text-button) 45%, transparent);
   border-top-color: var(--text-button);
@@ -2049,39 +2183,32 @@ button.update-pill-ready:hover {
 .sql-editor {
   flex: 0 0 auto;
   height: 128px;
-  resize: vertical;
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.5;
+  padding: 8px 12px;
   color: var(--text-input);
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
+  background: var(--bg);
+  border: none;
+  border-radius: 0;
   caret-color: var(--accent);
-}
-
-.sql-editor:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .sql-editor-hint {
   flex: 0 0 auto;
+  padding: 2px 12px;
   font-size: 11px;
   color: var(--text);
-  opacity: 0.75;
+  border-bottom: 1px solid var(--border);
 }
 
 .sql-editor-hint kbd {
   font-family: var(--mono);
   font-size: 10px;
   color: var(--text-h);
-  padding: 1px 5px;
+  padding: 0 4px;
   border: 1px solid var(--border-menu);
-  border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--bg-input);
 }
 
@@ -2091,43 +2218,14 @@ button.update-pill-ready:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-}
-
-.sql-results-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 11px;
-  color: var(--text);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-sidebar);
 }
 
 .sql-results-count {
   font-family: var(--mono);
-  opacity: 0.85;
-}
-
-.sql-results-bar button {
-  font: inherit;
-  font-size: 11px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
   color: var(--text);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-
-.sql-results-bar button:hover {
-  color: var(--text-h);
-  background: var(--bg-hover);
 }
 
 .sql-results-body {
@@ -2136,30 +2234,11 @@ button.update-pill-ready:hover {
   overflow: auto;
 }
 
-.sql-results table {
-  border-collapse: collapse;
-  font-size: 12px;
-  width: 100%;
-}
-
-.sql-results thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 7px 12px;
-  text-align: left;
-  white-space: nowrap;
-  color: var(--text-h);
-  background: var(--bg-sidebar);
-  border-bottom: 2px solid var(--border);
+.sql-results .ui-table th {
   cursor: pointer;
-  user-select: none;
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.sql-results thead th:hover {
+.sql-results .ui-table th:hover {
   color: var(--accent);
 }
 
@@ -2169,67 +2248,27 @@ button.update-pill-ready:hover {
   color: var(--accent);
 }
 
-.sql-results td {
-  padding: 6px 12px;
-  text-align: left;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--border);
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sql-results tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.sql-results tbody tr:hover {
-  background: var(--bg-hover);
-}
-
-.sql-results-status {
-  padding: 28px 24px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text);
-}
-
 .sql-results-status.error {
   color: var(--color-error);
   word-break: break-word;
 }
+
 
 .agent-panel {
   --agent-add: #3fb950;
   --agent-del: #f85149;
   display: flex;
   flex-direction: column;
-  gap: 10px;
   height: 100%;
   min-height: 0;
-  padding: 14px;
-  /* A faint top-down gradient instead of a flat fill gives the panel some depth without fighting
-     the active theme — it's derived from the theme's own --bg so it still looks right in both a
-     light and a dark theme instead of hardcoding a shade. */
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg) 96%, white 4%) 0%,
-    var(--bg) 260px
-  );
+  background: var(--bg);
 }
 
-.agent-panel-header {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
 
 .agent-panel-namespace {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
+  color: var(--text-h);
 }
 
 /* Fires while an approved/rejected write is still being saved/compiled in the background — the
@@ -2239,14 +2278,7 @@ button.update-pill-ready:hover {
 .agent-panel-saving-badge {
   flex: 0 0 auto;
   margin-left: auto;
-  display: flex;
-  align-items: center;
   gap: 6px;
-  font-size: 11px;
-  color: var(--text-sidebar);
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--bg-hover);
   animation: agent-fade-in 0.15s ease;
 }
 
@@ -2265,12 +2297,11 @@ button.update-pill-ready:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 4px 10px;
   font-size: 12px;
   color: var(--agent-del);
   background: color-mix(in srgb, var(--agent-del) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent-del) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--agent-del) 40%, transparent);
   animation: agent-fade-in 0.15s ease;
 }
 
@@ -2293,7 +2324,6 @@ button.update-pill-ready:hover {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  gap: 10px;
 }
 
 .agent-panel-main {
@@ -2303,7 +2333,6 @@ button.update-pill-ready:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 .agent-panel-chat {
@@ -2313,11 +2342,8 @@ button.update-pill-ready:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  background: var(--bg-sidebar);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  padding: 10px 12px;
+  background: var(--bg);
 }
 
 .agent-panel-chat-empty {
@@ -2333,7 +2359,7 @@ button.update-pill-ready:hover {
   align-items: flex-start;
   gap: 6px;
   max-width: 100%;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -2343,14 +2369,11 @@ button.update-pill-ready:hover {
 
 .agent-msg-avatar {
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  border-radius: 50%;
-  background: var(--bg-input);
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--text-sidebar);
+  background: var(--bg-sidebar);
   border: 1px solid var(--border);
 }
 
@@ -2368,16 +2391,16 @@ button.update-pill-ready:hover {
 }
 
 .agent-msg-bubble {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--bg-input);
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: var(--bg-sidebar);
   border: 1px solid var(--border);
   word-break: break-word;
 }
 
 /* The user's own message reads clearly as theirs: accent-tinted bubble on the right. */
 .agent-msg-bubble-user {
-  background: color-mix(in srgb, var(--accent) 16%, var(--bg-input));
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   white-space: pre-wrap;
 }
@@ -2417,12 +2440,6 @@ button.update-pill-ready:hover {
 
 .agent-panel-model-badge {
   flex: 0 0 auto;
-  font-size: 11px;
-  color: var(--text-sidebar);
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 2px 8px;
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2516,7 +2533,7 @@ button.update-pill-ready:hover {
   padding: 8px 10px;
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg);
 }
 
@@ -2564,8 +2581,8 @@ button.update-pill-ready:hover {
    once the reply is done since by then the actual answer below it is what matters. */
 .agent-msg-reasoning {
   border: 1px solid var(--border);
-  background: var(--bg-input);
-  border-radius: 6px;
+  background: var(--bg-sidebar);
+  border-radius: 4px;
 }
 
 .agent-msg-reasoning summary {
@@ -2598,7 +2615,8 @@ button.update-pill-ready:hover {
 
 .agent-msg-tool {
   border: 1px solid var(--border);
-  background: var(--bg-input);
+  border-radius: 4px;
+  background: var(--bg-sidebar);
 }
 
 .agent-msg-tool summary {
@@ -2650,7 +2668,7 @@ button.update-pill-ready:hover {
    from an ordinary tool call, since what's happening inside it is a whole separate turn. */
 .agent-msg-tool-task {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg-input));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-sidebar));
 }
 
 .agent-tool-running-spinner {
@@ -2695,8 +2713,8 @@ button.update-pill-ready:hover {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--agent-del) 40%, transparent);
   background: color-mix(in srgb, var(--agent-del) 12%, transparent);
   color: var(--agent-del);
@@ -2716,11 +2734,11 @@ button.update-pill-ready:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 4px 10px;
   font-size: 12px;
   color: var(--text-sidebar);
-  background: var(--bg-hover);
+  background: var(--bg-sidebar);
+  border-top: 1px solid var(--border);
   animation: agent-fade-in 0.15s ease;
 }
 
@@ -2744,12 +2762,11 @@ button.update-pill-ready:hover {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 4px 10px;
   font-size: 12px;
   color: var(--agent-del);
   background: color-mix(in srgb, var(--agent-del) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent-del) 40%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--agent-del) 40%, transparent);
   animation: agent-fade-in 0.15s ease;
 }
 
@@ -2757,110 +2774,33 @@ button.update-pill-ready:hover {
   flex: 0 0 auto;
   display: flex;
   gap: 6px;
+  align-items: flex-end;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sidebar);
 }
 
 .agent-panel-composer textarea {
   flex: 1 1 auto;
   height: 46px;
-  resize: vertical;
-  font: inherit;
   font-size: 13px;
-  color: var(--text-input);
-  background: var(--bg-input);
-  border: 1px solid var(--border-input);
-  border-radius: 6px;
-  padding: 6px 10px;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
 }
 
-.agent-panel-composer textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
-}
 
-.agent-panel-run-button,
-.agent-panel-secondary {
-  flex: 0 0 auto;
-  align-self: flex-end;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 6px;
-  padding: 8px 14px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    filter 0.15s ease,
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    transform 0.05s ease;
-}
 
-.agent-panel-run-button {
-  color: #fff;
-  background: var(--accent);
-  border: 1px solid transparent;
-}
 
-.agent-panel-run-button:hover:not(:disabled) {
-  filter: brightness(1.1);
-}
 
-.agent-panel-run-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
-.agent-panel-run-button:active:not(:disabled),
-.agent-panel-secondary:active:not(:disabled) {
-  transform: scale(0.97);
-}
 
-.agent-panel-stop-button {
-  background: var(--agent-del);
-}
 
-.agent-panel-secondary {
-  color: var(--text-sidebar);
-  background: transparent;
-  border: 1px solid var(--border);
-}
 
-.agent-panel-secondary:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
 
 .agent-panel-new-chat-button {
   margin-left: auto;
   flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  font-size: 11px;
-  color: var(--text-sidebar);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 9px;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
 }
 
-.agent-panel-new-chat-button:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-h);
-}
 
-.agent-panel-new-chat-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 /* The Alterações rail: a slim always-visible vertical tab on the panel's RIGHT edge, with a drawer
    that slides out to its left when opened — it only claims screen space when the user actually
@@ -2878,7 +2818,7 @@ button.update-pill-ready:hover {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--bg-sidebar) 92%, black 8%);
+  background: var(--bg-sidebar);
   transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -2891,14 +2831,14 @@ button.update-pill-ready:hover {
 .agent-panel-history-tabstrip {
   flex: 0 0 auto;
   order: 2;
-  width: 34px;
+  width: 30px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
-  padding-top: 10px;
-  background: color-mix(in srgb, var(--bg-sidebar) 92%, black 8%);
+  gap: 4px;
+  padding-top: 8px;
+  background: var(--bg-sidebar);
   border-left: 1px solid var(--border);
 }
 
@@ -2914,8 +2854,8 @@ button.update-pill-ready:hover {
   color: var(--text-sidebar);
   background: transparent;
   border: none;
-  border-radius: 6px;
-  padding: 10px 6px;
+  border-radius: 4px;
+  padding: 8px 5px;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -2943,19 +2883,14 @@ button.update-pill-ready:hover {
    section needed to share space with the transcript above it. */
 .agent-panel-review-header {
   flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   width: 320px;
-  padding: 10px 10px 6px;
 }
 
 .agent-panel-review-header h4 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-sidebar);
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
 }
 
 .agent-panel-review-list {
@@ -2979,7 +2914,7 @@ button.update-pill-ready:hover {
   min-height: 0;
   width: 320px;
   overflow-y: auto;
-  padding: 0 10px 10px;
+  padding: 6px 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2998,16 +2933,16 @@ button.update-pill-ready:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg-input);
+  border-radius: 4px;
+  background: transparent;
   text-align: left;
   cursor: pointer;
 }
 
 .agent-panel-chat-session-open:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--bg-hover);
 }
 
 .agent-panel-chat-session-open:disabled {
@@ -3031,15 +2966,17 @@ button.update-pill-ready:hover {
 
 .agent-panel-chat-session-delete {
   flex: 0 0 auto;
+  color: var(--text-sidebar);
   border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg-input);
+  border-radius: 4px;
+  background: transparent;
   cursor: pointer;
   font-size: 12px;
   padding: 0 8px;
 }
 
 .agent-panel-chat-session-delete:hover {
+  background: var(--bg-hover);
   border-color: color-mix(in srgb, var(--agent-del) 45%, var(--border));
 }
 
@@ -3177,7 +3114,7 @@ button.update-pill-ready:hover {
   align-items: center;
   justify-content: center;
   padding: 5vh 6vw;
-  background: rgba(0, 0, 0, 0.55);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
   backdrop-filter: blur(2px);
   animation: agent-fade-in 0.15s ease;
 }
@@ -3188,14 +3125,9 @@ button.update-pill-ready:hover {
   max-width: 1200px;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-menu) 97%, white 3%) 0%,
-    var(--bg-menu) 240px
-  );
+  background: var(--bg-menu);
   border: 1px solid var(--border-menu);
-  border-radius: 12px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  border-radius: 4px;
   overflow: hidden;
   animation: agent-dialog-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -3206,26 +3138,26 @@ button.update-pill-ready:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
 
 .agent-review-dialog-title {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
 .agent-review-dialog-icon {
   flex: 0 0 auto;
-  font-size: 22px;
+  color: var(--text-sidebar);
 }
 
 .agent-review-dialog-title h3 {
   margin: 0;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-h);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3239,29 +3171,20 @@ button.update-pill-ready:hover {
   opacity: 0.75;
 }
 
-.agent-review-dialog-count {
-  flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-badge);
-  background: var(--bg-badge);
-  padding: 3px 10px;
-  border-radius: 999px;
-}
 
 .agent-review-dialog-diff {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 10px 0;
+  padding: 6px 0;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 12px;
   white-space: pre;
   background: var(--bg);
 }
 
 .agent-review-dialog-diff > div {
-  padding: 1px 20px;
+  padding: 1px 12px;
 }
 
 .agent-review-dialog-diff .diff-add {
@@ -3283,16 +3206,11 @@ button.update-pill-ready:hover {
   flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 20px;
+  gap: 6px;
+  padding: 8px 12px;
   border-top: 1px solid var(--border);
 }
 
-.agent-review-dialog-actions .agent-panel-run-button,
-.agent-review-dialog-actions .agent-panel-secondary {
-  align-self: auto;
-  padding: 9px 18px;
-}
 
 .api-tester {
   display: flex;
@@ -4330,8 +4248,6 @@ button.update-pill-ready:hover {
 .agent-review-row-toggle,
 .settings-close,
 .agent-panel-namespace,
-.agent-panel-run-button,
-.agent-panel-secondary,
 .sql-sort-indicator {
   display: inline-flex;
   align-items: center;
@@ -4343,10 +4259,6 @@ button.update-pill-ready:hover {
   justify-content: flex-start;
 }
 
-.agent-panel-run-button,
-.agent-panel-secondary {
-  gap: 6px;
-}
 
 /* ---- Explorer: per-kind icon colors -------------------------------------------------------
  * Icons inherit currentColor, so each kind just sets `color`. Dark palette by default, deeper
