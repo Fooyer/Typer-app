@@ -167,15 +167,20 @@ async fn handle_write(session: &Session, name: String, content: String) -> Write
         .header("servidor (atual)", "opencode (proposto)")
         .to_string();
     let pending_id = uuid::Uuid::new_v4().to_string();
+    let payload = serde_json::json!({
+        "pendingId": pending_id,
+        "runId": session.run_id,
+        "name": name,
+        "patch": patch,
+        "original": server_content,
+        "proposed": content,
+    });
     let (sender, receiver) = std::sync::mpsc::sync_channel::<WriteResolution>(1);
     PENDING.lock().unwrap().insert(
         pending_id.clone(),
         PendingEntry { session_token: session.token.clone(), name: name.clone(), content, sender },
     );
-    let _ = session.app.emit(
-        "agent:pendingWrite",
-        serde_json::json!({ "pendingId": pending_id, "runId": session.run_id, "name": name, "patch": patch }),
-    );
+    let _ = session.app.emit("agent:pendingWrite", payload);
     receiver.recv().unwrap_or(WriteResolution {
         approved: false,
         saved: false,

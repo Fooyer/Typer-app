@@ -598,12 +598,6 @@ button.update-pill-ready:hover {
   border-left: 1px solid var(--border);
 }
 
-.agent-dock-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
 .agent-dock-body {
   position: relative;
   flex: 1 1 auto;
@@ -2203,9 +2197,20 @@ button.update-pill-ready:hover {
   animation: connecting-spin 0.7s linear infinite;
 }
 
-.sql-editor {
+/* Editor surface: --bg (the code editor tone), separated from the toolbar above and the results
+   below by 1px borders; the hint line is its footer. */
+.sql-editor-pane {
   flex: 0 0 auto;
-  height: 128px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.sql-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: none;
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.5;
@@ -2222,7 +2227,7 @@ button.update-pill-ready:hover {
   padding: 2px 12px;
   font-size: 11px;
   color: var(--text);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .sql-editor-hint kbd {
@@ -2241,6 +2246,18 @@ button.update-pill-ready:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.sql-results-header {
+  background: var(--bg-sidebar);
+}
+
+.sql-results-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sql-results-count {
@@ -2259,6 +2276,7 @@ button.update-pill-ready:hover {
 
 .sql-results .ui-table th {
   cursor: pointer;
+  background: var(--bg-tab-inactive);
 }
 
 .sql-results .ui-table th:hover {
@@ -2296,11 +2314,9 @@ button.update-pill-ready:hover {
 
 /* Fires while an approved/rejected write is still being saved/compiled in the background — the
    review dialog itself already closed the instant the user clicked (see resolvePending), so this
-   is the only feedback that work is still happening. margin-left: auto pushes it to the header's
-   far edge now that there's no filler element next to the namespace label. */
+   is the only feedback that work is still happening. */
 .agent-panel-saving-badge {
   flex: 0 0 auto;
-  margin-left: auto;
   gap: 6px;
   animation: agent-fade-in 0.15s ease;
 }
@@ -2793,20 +2809,40 @@ button.update-pill-ready:hover {
   animation: agent-fade-in 0.15s ease;
 }
 
+/* The textarea fills the whole composer edge to edge; while running, a small stop button floats
+   over its bottom-right corner. */
 .agent-panel-composer {
   flex: 0 0 auto;
+  position: relative;
   display: flex;
-  gap: 6px;
-  align-items: flex-end;
-  padding: 8px 10px;
   border-top: 1px solid var(--border);
-  background: var(--bg-sidebar);
+  background: var(--bg-input);
 }
 
 .agent-panel-composer textarea {
   flex: 1 1 auto;
-  height: 46px;
+  width: 100%;
+  height: 72px;
+  box-sizing: border-box;
+  resize: none;
   font-size: 13px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 0;
+}
+
+.agent-panel-composer textarea:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.agent-panel-stop {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  opacity: 1;
+  background: var(--bg-sidebar);
+  border-color: color-mix(in srgb, var(--color-error) 50%, var(--border));
 }
 
 
@@ -2818,9 +2854,187 @@ button.update-pill-ready:hover {
 
 
 
-.agent-panel-new-chat-button {
+.agent-panel-header-actions {
   margin-left: auto;
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Dock variant: the Alterações/Chats tabs form a horizontal strip right under the header, and
+   their content drops down over the transcript as an overlay (see .agent-history-overlay). */
+.agent-panel-dock .agent-panel-body {
+  position: relative;
+  flex-direction: column;
+}
+
+.agent-panel-dock .agent-panel-history-tabstrip {
+  order: 0;
+  width: auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 6px;
+  height: 30px;
+  border-left: none;
+  border-bottom: 1px solid var(--border);
+  align-items: stretch;
+}
+
+.agent-panel-dock .agent-panel-history-tab {
+  writing-mode: horizontal-tb;
+  transform: none;
+  border-radius: 0;
+  padding: 0 8px;
+  border-bottom: 2px solid transparent;
+}
+
+.agent-panel-dock .agent-panel-history-tab.active {
+  background: transparent;
+  border-bottom-color: var(--accent);
+}
+
+.agent-panel-dock .agent-panel-history-tab-icon {
+  transform: none;
+}
+
+.agent-history-overlay {
+  position: absolute;
+  top: 31px;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 70%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.agent-history-overlay .agent-panel-review-header,
+.agent-history-overlay .agent-panel-review-list {
+  width: auto;
+}
+
+/* Review rows are absolutely positioned inside a height-only spacer, so the list needs a real
+   height to scroll in. */
+.agent-history-overlay .agent-panel-review-list {
+  min-height: 120px;
+  max-height: 320px;
+}
+
+.agent-history-overlay .agent-panel-chat-session-list {
+  overflow-y: auto;
+  max-height: 320px;
+}
+
+
+
+/* The Alterações rail: a slim always-visible vertical tab on the panel's RIGHT edge, with a drawer
+   that slides out to its left when opened — it only claims screen space when the user actually
+   wants to look at it. order: 2 pins it past the chat column (which is drawn first via
+   .agent-panel-main's order: 1, even though both sit second in the DOM). */
+.agent-panel-history-rail {
+  flex: 0 0 auto;
+  order: 2;
+  display: flex;
+  height: 100%;
+}
+
+.agent-panel-history-drawer {
+  width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.agent-panel-history-drawer.open {
+  width: 320px;
+}
+
+/* First in the DOM but drawn last, pinned to the panel's far right edge; its left border is what
+   separates the tab strip from the drawer when the latter is open. */
+.agent-panel-history-tabstrip {
+  flex: 0 0 auto;
+  order: 2;
+  width: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding-top: 8px;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border);
+}
+
+.agent-panel-history-tab {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sidebar);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 8px 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.agent-panel-history-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-h);
+}
+
+.agent-panel-history-tab.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.agent-panel-history-tab-icon {
+  writing-mode: horizontal-tb;
+  transform: rotate(180deg);
+}
+
+/* Only mounted while the drawer is open (see AgentPanel.tsx), so it can be a plain flex column at
+   full drawer height instead of the max-height-and-border-top treatment the old docked-below
+   section needed to share space with the transcript above it. */
+.agent-panel-review-header {
+  flex: 0 0 auto;
+  width: 320px;
+}
+
+.agent-panel-review-header h4 {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+.agent-panel-review-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.agent-panel-chat-session-list {
+  overflow-y: auto;
+  max-height: 320px;
 }
 
 
@@ -3054,15 +3268,16 @@ button.update-pill-ready:hover {
   background: var(--bg-hover);
 }
 
-.agent-review-row-toggle {
-  flex: 0 0 auto;
-  opacity: 0.6;
-  font-size: 10px;
-}
-
 .agent-panel-diff-entry-approved,
 .agent-panel-diff-entry-discarded {
   opacity: 0.7;
+}
+
+.agent-review-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-panel-diff-entry-failed {
@@ -3077,12 +3292,6 @@ button.update-pill-ready:hover {
   font-family: var(--mono);
   font-size: 12px;
   white-space: pre;
-}
-
-.agent-review-row-entry .agent-panel-diff-patch {
-  box-sizing: border-box;
-  overflow-y: auto;
-  border-bottom: 1px solid var(--border);
 }
 
 .agent-panel-diff-patch > div {
@@ -4268,7 +4477,6 @@ button.update-pill-ready:hover {
 .search-result-chevron,
 .menu-item-check,
 .menu-item-arrow,
-.agent-review-row-toggle,
 .settings-close,
 .agent-panel-namespace,
 .sql-sort-indicator {
@@ -4503,7 +4711,18 @@ button.status-update {
   cursor: pointer;
 }
 
-.activity-bar-item:hover {
+.activity-bar-separator {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--border);
+}
+
+.activity-bar-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.activity-bar-item:hover:not(:disabled) {
   color: var(--text-h);
 }
 

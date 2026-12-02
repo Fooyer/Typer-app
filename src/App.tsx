@@ -1423,6 +1423,31 @@ function App() {
     setActiveTabId(id);
   }
 
+  /** Opens a change proposed by the agent as a read-only diff tab (server text on the left, proposal
+   * on the right). The id is derived from the root, document and both texts, so re-clicking the same
+   * change focuses the existing tab. */
+  function openAgentChange(
+    root: { connectionId: string; namespace: string },
+    change: { docName: string; original: string; modified: string; title?: string },
+  ) {
+    const hash = (text: string) => {
+      let h = 5381;
+      for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+      return h.toString(36);
+    };
+    const id = `diff:agent:${root.connectionId}|${root.namespace}|${change.docName}|${hash(change.original)}|${hash(change.modified)}`;
+    const tab: Tab = {
+      id,
+      kind: "diff",
+      title: change.title ?? `${change.docName} (agente)`,
+      content: change.modified,
+      savedContent: change.modified,
+      diff: { docName: change.docName, original: change.original },
+    };
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, tab]));
+    setActiveTabId(id);
+  }
+
   function compareTabWithRoot(tab: Tab) {
     if (tab.kind !== "code" || !tab.connectionId || !tab.namespace || !tab.docName) return;
     void compareDocumentWithRoot({
@@ -2606,7 +2631,16 @@ function App() {
         </div>
       </div>
       <div className="workbench">
-        <ActivityBar activeView={activeView} sidebarOpen={panelOpen} onSelect={selectActivityView} />
+        <ActivityBar
+          activeView={activeView}
+          sidebarOpen={panelOpen}
+          onSelect={selectActivityView}
+          inspectorEnabled={isClsCodeTab}
+          inspectorActive={activeTab?.kind === "inspector"}
+          onOpenInspector={() => {
+            if (activeTab?.kind !== "inspector") openStudioInspector();
+          }}
+        />
         {/* Kept mounted when closed so the connection, namespace and tree state survive. */}
         <>
             <div className="sidebar-container" style={{ width: sidebarWidth, display: panelOpen ? undefined : "none" }}>
@@ -2932,6 +2966,9 @@ function App() {
                     namespace={tab.namespace!}
                     onLog={appendLog}
                     onDocumentSaved={handleAgentDocumentSaved}
+                    onOpenChange={(change) =>
+                      openAgentChange({ connectionId: tab.connectionId!, namespace: tab.namespace! }, change)
+                    }
                     onBusyChange={(busy) =>
                       setBusyAgentTabs((prev) => {
                         if (prev.has(tab.id) === busy) return prev;
@@ -2973,47 +3010,46 @@ function App() {
               style={{ width: agentDockWidth, display: agentDockOpen ? "flex" : "none" }}
               aria-label="Painel do agente"
             >
-              <div className="ui-panel-header">
-                <span title={`${dockRoot.connectionId} / ${dockRoot.namespace}`}>
-                  Agente: {dockRoot.namespace}
-                </span>
-                <span className="agent-dock-actions">
-                  {!dockBusy &&
-                    activeTab?.connectionId &&
-                    activeTab.namespace &&
-                    (activeTab.connectionId !== dockRoot.connectionId ||
-                      activeTab.namespace !== dockRoot.namespace) && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-icon"
-                        title={`Usar a raiz da aba ativa: ${activeTab.namespace}`}
-                        onClick={() =>
-                          setDockRoot({
-                            connectionId: activeTab.connectionId!,
-                            namespace: activeTab.namespace!,
-                          })
-                        }
-                      >
-                        <Icon icon={Repeat} size={14} />
-                      </button>
-                    )}
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-icon"
-                    title="Fechar painel do agente"
-                    onClick={closeAgentDock}
-                  >
-                    <Icon icon={X} size={14} />
-                  </button>
-                </span>
-              </div>
               <div className="agent-dock-body">
                 <AgentPanel
                   key={`${dockRoot.connectionId}|${dockRoot.namespace}`}
                   connectionId={dockRoot.connectionId}
                   namespace={dockRoot.namespace}
+                  variant="dock"
+                  headerActions={
+                    <>
+                      {!dockBusy &&
+                        activeTab?.connectionId &&
+                        activeTab.namespace &&
+                        (activeTab.connectionId !== dockRoot.connectionId ||
+                          activeTab.namespace !== dockRoot.namespace) && (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn-icon"
+                            title={`Usar a raiz da aba ativa: ${activeTab.namespace}`}
+                            onClick={() =>
+                              setDockRoot({
+                                connectionId: activeTab.connectionId!,
+                                namespace: activeTab.namespace!,
+                              })
+                            }
+                          >
+                            <Icon icon={Repeat} size={14} />
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-icon"
+                        title="Fechar painel do agente"
+                        onClick={closeAgentDock}
+                      >
+                        <Icon icon={X} size={14} />
+                      </button>
+                    </>
+                  }
                   onLog={appendLog}
                   onDocumentSaved={handleAgentDocumentSaved}
+                  onOpenChange={(change) => openAgentChange(dockRoot, change)}
                   onBusyChange={(busy) =>
                     setBusyAgentTabs((prev) => {
                       if (prev.has(AGENT_DOCK_BUSY_KEY) === busy) return prev;

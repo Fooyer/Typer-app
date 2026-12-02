@@ -1,4 +1,4 @@
-import { BookOpen, Files, Search, Server } from "lucide-react";
+import { BookOpen, Files, ListTree, Search, Server } from "lucide-react";
 import { Icon, type IconComponent } from "./Icon";
 import type { ActivityView } from "../utils/activityView";
 
@@ -21,11 +21,22 @@ interface ActivityBarProps {
   /** Whether the sidebar is open; the active button is only "pressed" while it is. */
   sidebarOpen: boolean;
   onSelect: (view: ActivityView) => void;
+  /** Studio-style Inspector: enabled on a .cls tab, pressed while an Inspector tab is active. */
+  inspectorEnabled: boolean;
+  inspectorActive: boolean;
+  onOpenInspector: () => void;
 }
 
 /** Vertical icon column left of the sidebar, always visible. Toolbar semantics with toggle buttons
  * (aria-pressed): a click toggles/switches the sidebar view (rule in utils/activityView.ts). */
-function ActivityBar({ activeView, sidebarOpen, onSelect }: ActivityBarProps) {
+function ActivityBar({
+  activeView,
+  sidebarOpen,
+  onSelect,
+  inspectorEnabled,
+  inspectorActive,
+  onOpenInspector,
+}: ActivityBarProps) {
   return (
     <div className="activity-bar" role="toolbar" aria-label="Barra de atividades" aria-orientation="vertical">
       {ITEMS.map((item) => {
@@ -45,6 +56,19 @@ function ActivityBar({ activeView, sidebarOpen, onSelect }: ActivityBarProps) {
           </button>
         );
       })}
+      <div className="activity-bar-separator" role="separator" />
+      {/* An action, not a sidebar view: opens the Inspector tab for the active class. */}
+      <button
+        type="button"
+        className={`activity-bar-item${inspectorActive ? " active" : ""}`}
+        title={inspectorEnabled || inspectorActive ? "Inspector (Studio)" : "Inspector (Studio): abra uma classe .cls"}
+        aria-label="Inspector (Studio)"
+        aria-pressed={inspectorActive}
+        disabled={!inspectorEnabled && !inspectorActive}
+        onClick={onOpenInspector}
+      >
+        <Icon icon={ListTree} size={22} />
+      </button>
     </div>
   );
 }

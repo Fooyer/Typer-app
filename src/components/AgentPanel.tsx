@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bot,
   Check,
-  ChevronDown,
-  ChevronRight,
   CircleCheck,
   FileDiff,
   MessageSquare,
-  Play,
+  Plus,
   Square,
   Trash2,
   TriangleAlert,
@@ -48,17 +46,29 @@ interface AgentPanelProps {
   onDocumentSaved?: (connectionId: string, namespace: string, docName: string) => void;
   /** Fires whenever the agent starts or stops running (drives the status bar). */
   onBusyChange?: (busy: boolean) => void;
+  /** "page" (editor tab, default) keeps the side rail; "dock" is the right-hand column: a single
+   * header row, tabs on top and drawers that drop over the transcript. */
+  variant?: "page" | "dock";
+  /** Extra buttons rendered at the right end of the header row (dock: swap root / close). */
+  headerActions?: ReactNode;
+  /** Opens a change proposed by the agent as a read-only diff in the main editor. */
+  onOpenChange?: (change: { docName: string; original: string; modified: string; title?: string }) => void;
 }
 
 interface PendingWriteItem {
   pendingId: string;
   name: string;
   patch: string;
+  original: string;
+  modified: string;
 }
 
 interface HistoryEntry {
   name: string;
   patch: string;
+  /** Server text and agent proposal (whole document) — what the editor diff tab shows. */
+  original: string;
+  modified: string;
   /** "failed" is approved-but-not-saved (e.g. a compile error after the user said yes) — kept
    * distinct from "approved" so the history doesn't show a green checkmark for a change that
    * never actually landed on the server. */
@@ -76,12 +86,9 @@ type ReviewRow =
   | { key: string; kind: "entry"; entryKey: string; entry: HistoryEntry };
 
 // Fixed row heights make the history list virtualizable with simple arithmetic instead of
-// measuring real DOM nodes — an expanded entry doesn't grow to fit its diff, the diff itself
-// scrolls internally at a fixed height (see .agent-panel-diff-entry-row .agent-panel-diff-patch),
-// so every row's height is always one of exactly two known values.
+// measuring real DOM nodes — every row's height is one of exactly two known values.
 const BATCH_ROW_HEIGHT = 30;
 const ENTRY_ROW_HEIGHT = 28;
-const ENTRY_DIFF_HEIGHT = 280;
 const REVIEW_OVERSCAN = 6;
 
 // If nothing has come from the agent in this long while it's still marked "running", opencode has
@@ -111,9 +118,27 @@ function nextDelta(byId: Map<string, string>, id: string, full: string): string 
   return "";
 }
 
-function reviewRowHeight(row: ReviewRow, expanded: Set<string>): number {
-  if (row.kind === "batch") return BATCH_ROW_HEIGHT;
-  return ENTRY_ROW_HEIGHT + (expanded.has(row.entryKey) ? ENTRY_DIFF_HEIGHT : 0);
+function reviewRowHeight(row: ReviewRow): number {
+  return row.kind === "batch" ? BATCH_ROW_HEIGHT : ENTRY_ROW_HEIGHT;
+}
+
+/** Fallback when the backend payload has no whole-document texts: rebuilds what the unified diff
+ * itself shows (hunks only, so unchanged regions outside the hunks are missing). */
+const NL = "\n";
+
+function sidesFromPatch(patch: string): { original: string; modified: string } {
+  const original: string[] = [];
+  const modified: string[] = [];
+  for (const line of patch.split(NL)) {
+    if (line.startsWith("---") || line.startsWith("+++") || line.startsWith("@@")) continue;
+    if (line.startsWith("+")) modified.push(line.slice(1));
+    else if (line.startsWith("-")) original.push(line.slice(1));
+    else if (line.startsWith(" ")) {
+      original.push(line.slice(1));
+      modified.push(line.slice(1));
+    }
+  }
+  return { original: original.join(NL), modified: modified.join(NL) };
 }
 
 function renderDiffLines(patch: string) {
@@ -187,7 +212,11 @@ function AgentPanel({
   onLog,
   onDocumentSaved,
   onBusyChange,
+  variant = "page",
+  headerActions,
+  onOpenChange,
 }: AgentPanelProps) {
+  const isDock = variant === "dock";
   const [running, setRunning] = useState(false);
   const onBusyChangeRef = useRef(onBusyChange);
   onBusyChangeRef.current = onBusyChange;
@@ -209,7 +238,6 @@ function AgentPanel({
   const [reviews, setReviews] = useState<ReviewBatch[]>([]);
   const [resolvingIds, setResolvingIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const [expandedEntries, setExpandedEntries] = useState<Set<string>>(() => new Set());
   const [reviewScrollTop, setReviewScrollTop] = useState(0);
   const [reviewViewportHeight, setReviewViewportHeight] = useState(0);
   // The opencode chat this AgentPanel is currently continuing — null means the next prompt starts a
@@ -229,6 +257,24 @@ function AgentPanel({
   // at a time, like tabs.
   const [railTab, setRailTab] = useState<"changes" | "chats" | null>(null);
   const changesOpen = railTab === "changes";
+  // Dock variant: the drawer is an overlay, so Esc or a click outside the tabs/drawer closes it.
+  useEffect(() => {
+    if (!isDock || !railTab) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest(".agent-panel-history-tabstrip, .agent-history-overlay")) return;
+      setRailTab(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRailTab(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [isDock, railTab]);
   // Archived past conversations for this connection+namespace (see chatHistory.ts) — reloaded
   // whenever one gets archived (a new chat starts, or the user switches to another past one) so
   // the "Chats" tab always reflects what's actually on disk.
@@ -442,7 +488,14 @@ function AgentPanel({
       setStalled(false);
       setPendingWrites((prev) => [
         ...prev,
-        { pendingId: payload.pendingId, name: payload.name, patch: payload.patch },
+        {
+          pendingId: payload.pendingId,
+          name: payload.name,
+          patch: payload.patch,
+          ...(payload.original !== undefined && payload.proposed !== undefined
+            ? { original: payload.original, modified: payload.proposed }
+            : sidesFromPatch(payload.patch)),
+        },
       ]);
     });
     // Fires once per run, as soon as opencode's first output line reveals which session it's using
@@ -526,15 +579,6 @@ function AgentPanel({
       el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   }, []);
 
-  function toggleEntryExpanded(entryKey: string) {
-    setExpandedEntries((prev) => {
-      const next = new Set(prev);
-      if (next.has(entryKey)) next.delete(entryKey);
-      else next.add(entryKey);
-      return next;
-    });
-  }
-
   const reviewRows = useMemo<ReviewRow[]>(() => {
     const out: ReviewRow[] = [];
     for (const batch of reviews) {
@@ -556,11 +600,11 @@ function AgentPanel({
     let acc = 0;
     for (const row of reviewRows) {
       out.push(acc);
-      acc += reviewRowHeight(row, expandedEntries);
+      acc += reviewRowHeight(row);
     }
     out.push(acc);
     return out;
-  }, [reviewRows, expandedEntries]);
+  }, [reviewRows]);
 
   const reviewTotalHeight = reviewOffsets[reviewOffsets.length - 1] ?? 0;
 
@@ -735,6 +779,8 @@ function AgentPanel({
           const historyEntry: HistoryEntry = {
             name: item.name,
             patch: item.patch,
+            original: item.original,
+            modified: item.modified,
             status: approved ? (saved ? "approved" : "failed") : "discarded",
           };
           setReviews((prev) => {
@@ -797,10 +843,143 @@ function AgentPanel({
         })()
       : null;
 
+  const historyTabs = (
+    <div className="agent-panel-history-tabstrip">
+      <button
+        type="button"
+        className={`agent-panel-history-tab${changesOpen ? " active" : ""}`}
+        onClick={() => setRailTab((current) => (current === "changes" ? null : "changes"))}
+        title="Alterações de código propostas pelo agente"
+      >
+        <span className="agent-panel-history-tab-icon"><Icon icon={FileDiff} size={14} /></span>
+        <span className="agent-panel-history-tab-label">
+          Alterações{reviews.length ? ` (${reviews.length})` : ""}
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`agent-panel-history-tab${railTab === "chats" ? " active" : ""}`}
+        onClick={() => setRailTab((current) => (current === "chats" ? null : "chats"))}
+        title="Conversas anteriores neste namespace"
+      >
+        <span className="agent-panel-history-tab-icon"><Icon icon={MessageSquare} size={14} /></span>
+        <span className="agent-panel-history-tab-label">
+          Chats{chatSessions.length ? ` (${chatSessions.length})` : ""}
+        </span>
+      </button>
+    </div>
+  );
+
+  const historyContent = (
+    <>
+      {railTab === "chats" && (
+        <>
+          <div className="ui-panel-header agent-panel-review-header">
+            <h4>Chats anteriores</h4>
+          </div>
+          <div className="agent-panel-chat-session-list">
+            {chatSessions.length === 0 ? (
+              <p className="ui-empty">
+                Nenhum chat arquivado ainda. Iniciar um novo chat guarda a conversa atual aqui.
+              </p>
+            ) : (
+              [...chatSessions].reverse().map((session) => (
+                <div key={session.id} className="agent-panel-chat-session-row">
+                  <button
+                    type="button"
+                    className="agent-panel-chat-session-open"
+                    onClick={() => openChatSession(session)}
+                    disabled={running}
+                    title={session.title}
+                  >
+                    <span className="agent-panel-chat-session-title">{session.title}</span>
+                    <span className="agent-panel-chat-session-date">
+                      {new Date(session.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="agent-panel-chat-session-delete"
+                    onClick={() => removeChatSession(session.id)}
+                    title="Excluir este chat do histórico"
+                    aria-label="Excluir este chat do histórico"
+                  >
+                    <Icon icon={Trash2} size={13} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+      {changesOpen && (
+        <>
+          <div className="ui-panel-header agent-panel-review-header">
+            <h4>Alterações{reviews.length ? ` (${reviews.length} rodada(s))` : ""}</h4>
+          </div>
+          <div className="agent-panel-review-list" ref={reviewListRef} onScroll={handleReviewScroll}>
+            {reviews.length === 0 ? (
+              <p className="ui-empty">Nenhuma alteração ainda. Execute um prompt.</p>
+            ) : (
+              <div className="agent-review-rows" style={{ height: reviewTotalHeight }}>
+                {visibleReviewRows.map((row, i) => {
+                  const top = reviewOffsets[reviewStartIndex + i];
+                  if (row.kind === "batch") {
+                    return (
+                      <div
+                        key={row.key}
+                        className="agent-review-row-batch"
+                        style={{ top, height: BATCH_ROW_HEIGHT }}
+                        title={row.prompt}
+                      >
+                        {row.prompt}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={row.key}
+                      className="agent-review-row-entry"
+                      style={{ top, height: reviewRowHeight(row) }}
+                    >
+                      <button
+                        type="button"
+                        className={`agent-panel-diff-entry-summary agent-panel-diff-entry-${row.entry.status}`}
+                        title="Abrir esta alteração no editor"
+                        onClick={() => {
+                          onOpenChange?.({
+                            docName: row.entry.name,
+                            original: row.entry.original,
+                            modified: row.entry.modified,
+                            title: `${row.entry.name} (agente)`,
+                          });
+                          if (isDock) setRailTab(null);
+                        }}
+                      >
+                        {row.entry.status === "approved" ? (
+                          <Icon icon={CircleCheck} size={14} />
+                        ) : row.entry.status === "failed" ? (
+                          <Icon icon={TriangleAlert} size={14} />
+                        ) : (
+                          <Icon icon={X} size={14} />
+                        )}
+                        <span className="agent-review-row-name">{row.entry.name}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+
   return (
-    <div className="agent-panel">
+    <div className={`agent-panel${isDock ? " agent-panel-dock" : ""}`}>
       <div className="ui-toolbar">
-        <span className="agent-panel-namespace">
+        <span className="agent-panel-namespace" title={`${connectionId} / ${namespace}`}>
           <Icon icon={Bot} size={14} /> {namespace}
         </span>
         {aiLabel && (
@@ -808,21 +987,37 @@ function AgentPanel({
             {aiLabel}
           </span>
         )}
-        <button
-          type="button"
-          className="ui-btn agent-panel-new-chat-button"
-          onClick={startNewChat}
-          disabled={running || (!sessionId && messages.length === 0)}
-          title="Encerrar este chat e começar um novo (o próximo prompt não continua a conversa atual)"
-        >
-          🆕 Novo Chat
-        </button>
         {resolvingIds.size > 0 && (
           <span className="ui-badge agent-panel-saving-badge">
             <span className="agent-panel-saving-spinner" />
             Salvando {resolvingIds.size} alteração(ões)…
           </span>
         )}
+        <span className="agent-panel-header-actions">
+          {isDock ? (
+            <button
+              type="button"
+              className="ui-btn ui-btn-icon"
+              onClick={startNewChat}
+              disabled={running || (!sessionId && messages.length === 0)}
+              title="Novo chat"
+              aria-label="Novo chat"
+            >
+              <Icon icon={Plus} size={14} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ui-btn"
+              onClick={startNewChat}
+              disabled={running || (!sessionId && messages.length === 0)}
+              title="Encerrar este chat e começar um novo (o próximo prompt não continua a conversa atual)"
+            >
+              <Icon icon={Plus} size={14} /> Novo chat
+            </button>
+          )}
+          {headerActions}
+        </span>
       </div>
 
       {error && (
@@ -842,149 +1037,19 @@ function AgentPanel({
       )}
 
       <div className="agent-panel-body">
-        {/* DOM order is rail-then-main, but flex `order` in style.css draws the rail on the right
-          and the chat column on the left, like an agent-first IDE's side panel. */}
-        <div className="agent-panel-history-rail">
-          <div className="agent-panel-history-tabstrip">
-            <button
-              type="button"
-              className={`agent-panel-history-tab${changesOpen ? " active" : ""}`}
-              onClick={() => setRailTab((current) => (current === "changes" ? null : "changes"))}
-              title="Alterações de código propostas pelo agente"
-            >
-              <span className="agent-panel-history-tab-icon"><Icon icon={FileDiff} size={14} /></span>
-              <span className="agent-panel-history-tab-label">
-                Alterações{reviews.length ? ` (${reviews.length})` : ""}
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`agent-panel-history-tab${railTab === "chats" ? " active" : ""}`}
-              onClick={() => setRailTab((current) => (current === "chats" ? null : "chats"))}
-              title="Conversas anteriores neste namespace"
-            >
-              <span className="agent-panel-history-tab-icon"><Icon icon={MessageSquare} size={14} /></span>
-              <span className="agent-panel-history-tab-label">
-                Chats{chatSessions.length ? ` (${chatSessions.length})` : ""}
-              </span>
-            </button>
+        {isDock ? (
+          <>
+            {historyTabs}
+            {railTab && <div className="agent-history-overlay">{historyContent}</div>}
+          </>
+        ) : (
+          /* DOM order is rail-then-main, but flex `order` in style.css draws the rail on the right
+            and the chat column on the left. */
+          <div className="agent-panel-history-rail">
+            {historyTabs}
+            <div className={`agent-panel-history-drawer${railTab ? " open" : ""}`}>{historyContent}</div>
           </div>
-          <div className={`agent-panel-history-drawer${railTab ? " open" : ""}`}>
-            {railTab === "chats" && (
-              <>
-                <div className="ui-panel-header agent-panel-review-header">
-                  <h4>Chats anteriores</h4>
-                </div>
-                <div className="agent-panel-chat-session-list">
-                  {chatSessions.length === 0 ? (
-                    <p className="connection-status">
-                      Nenhum chat arquivado ainda. Clicar em "Novo Chat" guarda a conversa atual
-                      aqui antes de começar uma nova.
-                    </p>
-                  ) : (
-                    [...chatSessions].reverse().map((session) => (
-                      <div key={session.id} className="agent-panel-chat-session-row">
-                        <button
-                          type="button"
-                          className="agent-panel-chat-session-open"
-                          onClick={() => openChatSession(session)}
-                          disabled={running}
-                          title={session.title}
-                        >
-                          <span className="agent-panel-chat-session-title">{session.title}</span>
-                          <span className="agent-panel-chat-session-date">
-                            {new Date(session.updatedAt).toLocaleString()}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="agent-panel-chat-session-delete"
-                          onClick={() => removeChatSession(session.id)}
-                          title="Excluir este chat do histórico"
-                          aria-label="Excluir este chat do histórico"
-                        >
-                          <Icon icon={Trash2} size={13} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-            {changesOpen && (
-              <>
-                <div className="ui-panel-header agent-panel-review-header">
-                  <h4>Alterações{reviews.length ? ` (${reviews.length} rodada(s))` : ""}</h4>
-                </div>
-                <div
-                  className="agent-panel-review-list"
-                  ref={reviewListRef}
-                  onScroll={handleReviewScroll}
-                >
-                  {reviews.length === 0 ? (
-                    <p className="connection-status">
-                      Nenhuma alteração ainda. Execute um prompt.
-                    </p>
-                  ) : (
-                    <div className="agent-review-rows" style={{ height: reviewTotalHeight }}>
-                      {visibleReviewRows.map((row, i) => {
-                        const top = reviewOffsets[reviewStartIndex + i];
-                        if (row.kind === "batch") {
-                          return (
-                            <div
-                              key={row.key}
-                              className="agent-review-row-batch"
-                              style={{ top, height: BATCH_ROW_HEIGHT }}
-                              title={row.prompt}
-                            >
-                              {row.prompt}
-                            </div>
-                          );
-                        }
-                        const isExpanded = expandedEntries.has(row.entryKey);
-                        return (
-                          <div
-                            key={row.key}
-                            className="agent-review-row-entry"
-                            style={{ top, height: reviewRowHeight(row, expandedEntries) }}
-                          >
-                            <button
-                              type="button"
-                              className={`agent-panel-diff-entry-summary agent-panel-diff-entry-${row.entry.status}`}
-                              onClick={() => toggleEntryExpanded(row.entryKey)}
-                            >
-                              <span className="agent-review-row-toggle">
-                                {isExpanded ? <Icon icon={ChevronDown} size={12} /> : <Icon icon={ChevronRight} size={12} />}
-                              </span>
-                              <span>
-                                {row.entry.status === "approved" ? (
-                                  <Icon icon={CircleCheck} size={14} />
-                                ) : row.entry.status === "failed" ? (
-                                  <Icon icon={TriangleAlert} size={14} />
-                                ) : (
-                                  <Icon icon={X} size={14} />
-                                )}{" "}
-                                {row.entry.name}
-                              </span>
-                            </button>
-                            {isExpanded && (
-                              <div
-                                className="agent-panel-diff-patch"
-                                style={{ height: ENTRY_DIFF_HEIGHT }}
-                              >
-                                {renderDiffLines(row.entry.patch)}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        )}
 
         <div className="agent-panel-main">
           <div className="agent-panel-chat" ref={chatRef} onScroll={handleChatScroll}>
@@ -1078,7 +1143,7 @@ function AgentPanel({
               className="ui-textarea"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Peça algo ao agente sobre este namespace…"
+              placeholder="Peça algo ao agente sobre este namespace… (Enter envia, Shift+Enter quebra a linha)"
               disabled={running}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -1087,22 +1152,15 @@ function AgentPanel({
                 }
               }}
             />
-            {running ? (
+            {running && (
               <button
                 type="button"
-                className="ui-btn ui-btn-danger"
+                className="ui-btn ui-btn-icon ui-btn-danger agent-panel-stop"
                 onClick={abort}
+                title="Parar"
+                aria-label="Parar"
               >
-                <Icon icon={Square} size={12} fill="currentColor" /> Parar
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                onClick={runPrompt}
-                disabled={!prompt.trim()}
-              >
-                <Icon icon={Play} size={12} fill="currentColor" /> Executar (Enter)
+                <Icon icon={Square} size={12} fill="currentColor" />
               </button>
             )}
           </div>

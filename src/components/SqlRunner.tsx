@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Play } from "lucide-react";
 import { Icon } from "./Icon";
 import type { ConnectionProfile, AtelierQueryResult } from "../platform/types";
@@ -49,6 +49,10 @@ function SqlRunner({
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+
+  // Editor pane height (px), dragged with the splitter between the editor and the results.
+  const [editorHeight, setEditorHeight] = useState(160);
+  const runnerRef = useRef<HTMLDivElement>(null);
 
   const hasElectronAPI = typeof window.electronAPI !== "undefined";
 
@@ -171,6 +175,26 @@ function SqlRunner({
     }
   }
 
+  function startSplitResize(event: React.MouseEvent) {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = editorHeight;
+    const maxHeight = Math.max(80, (runnerRef.current?.clientHeight ?? 600) - 160);
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+    function onMove(moveEvent: MouseEvent) {
+      setEditorHeight(Math.min(maxHeight, Math.max(70, startHeight + (moveEvent.clientY - startY))));
+    }
+    function onUp() {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
   function clearResult() {
     setResult(null);
     setError(null);
@@ -187,7 +211,7 @@ function SqlRunner({
   }
 
   return (
-    <div className="sql-runner">
+    <div className="sql-runner" ref={runnerRef}>
       <div className="ui-toolbar">
         <select
           className="ui-select"
@@ -232,26 +256,33 @@ function SqlRunner({
           )}
         </button>
       </div>
-      <textarea
-        className="ui-textarea sql-editor"
-        value={sql}
-        onChange={(event) => setSql(event.target.value)}
-        onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === "Enter") runQuery();
-        }}
-        spellCheck={false}
-        aria-label="Consulta SQL"
-      />
-      <div className="sql-editor-hint">
-        <kbd>Ctrl</kbd> + <kbd>Enter</kbd> executa a consulta
+      <div className="sql-editor-pane" style={{ height: editorHeight }}>
+        <textarea
+          className="ui-textarea sql-editor"
+          value={sql}
+          onChange={(event) => setSql(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") runQuery();
+          }}
+          spellCheck={false}
+          aria-label="Consulta SQL"
+        />
+        <div className="sql-editor-hint">
+          <kbd>Ctrl</kbd> + <kbd>Enter</kbd> executa a consulta
+        </div>
       </div>
+      <div className="resize-handle resize-handle-y" onMouseDown={startSplitResize} />
       <div className="sql-results">
         {result ? (
           <>
-            <div className="ui-panel-header">
-              <span className="sql-results-count">
-                {result.rows.length} linha(s) · {result.columns.length} coluna(s)
-                {elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}
+            <div className="ui-panel-header sql-results-header">
+              <span className="sql-results-title">
+                Resultados
+                <span className="ui-badge">{result.rows.length}</span>
+                <span className="sql-results-count">
+                  {result.columns.length} coluna(s)
+                  {elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}
+                </span>
               </span>
               <button type="button" className="ui-btn" onClick={clearResult}>
                 Limpar

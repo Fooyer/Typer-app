@@ -102,6 +102,9 @@ export interface AgentPendingWrite {
   runId: string;
   name: string;
   patch: string;
+  /** Texto atual do servidor e texto proposto pelo agente (documento inteiro). */
+  original?: string;
+  proposed?: string;
 }
 
 export interface AgentSession {
