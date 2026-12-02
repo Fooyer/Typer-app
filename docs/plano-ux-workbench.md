@@ -161,7 +161,7 @@ cada fase.
   - [x] **T3.3c Menu da raiz.** Clique direito no cabeçalho: Atualizar, Novo arquivo, Nova classe,
     Exportar…, Trocar namespace (lista vinda do servidor), Só leitura (só alterna a flag; o bloqueio é
     da T3.6), Remover do workspace.
-- [ ] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,
+- [x] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,
   renomear, excluir e adicionar raiz (conexão + namespace, lista de namespaces vinda do servidor).
 - [ ] **T3.5 Abas e escopo.** Abas mostram a cor da raiz; título desambiguado quando o mesmo
   documento está aberto em duas raízes (`User.Foo.cls — DEV`). Quick Open e Busca ganham seletor

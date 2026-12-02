@@ -3,6 +3,7 @@ import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft } from "lucide-react";
 import TitleBarCenter from "./components/TitleBarCenter";
+import WorkspaceSwitcher from "./components/WorkspaceSwitcher";
 import StatusBar from "./components/StatusBar";
 import { resolveStatusContext, type CompileStatus } from "./utils/statusBar";
 import { cursorStore } from "./utils/cursorStore";
@@ -40,6 +41,7 @@ import type { SearchMatch } from "./components/SearchPanel";
 import SettingsModal from "./components/SettingsModal";
 import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
 import AboutModal from "./components/AboutModal";
+import WorkspacesModal from "./components/WorkspacesModal";
 import SqlRunner from "./components/SqlRunner";
 import StudioDialogModal, { type StudioDialogRequest } from "./components/StudioDialogModal";
 import WelcomePanel from "./components/WelcomePanel";
@@ -166,6 +168,8 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState(0);
   const [studioMenus, setStudioMenus] = useState<StudioMenu[]>([]);
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
@@ -1821,6 +1825,18 @@ function App() {
       category: "Preferências",
       run: () => setSettingsOpen(true),
     },
+    {
+      id: "workspace.switch",
+      title: "Workspace: Trocar workspace…",
+      category: "Workspace",
+      run: () => setWorkspaceMenuRequest((n) => n + 1),
+    },
+    {
+      id: "workspace.manage",
+      title: "Workspace: Gerenciar workspaces…",
+      category: "Workspace",
+      run: () => setWorkspacesOpen(true),
+    },
     ...(
       [
         ["edit.undo", "Desfazer", "Ctrl+Z", "undo"],
@@ -1914,6 +1930,7 @@ function App() {
         "file.exportXml",
         "file.apiTester",
         "-",
+        "workspace.manage",
         {
           label: "Preferências",
           submenu: [
@@ -1987,6 +2004,7 @@ function App() {
         <AppLogo />
         <MenuBar menus={menus} />
         <span className="titlebar-title" />
+        <WorkspaceSwitcher onManage={() => setWorkspacesOpen(true)} openRequest={workspaceMenuRequest} />
         <TitleBarCenter
           context={serverContext}
           canBack={canBack(navHistory)}
@@ -2504,6 +2522,7 @@ function App() {
         <KeyboardShortcutsModal commands={commands} onClose={() => setShortcutsOpen(false)} />
       )}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+      {workspacesOpen && <WorkspacesModal onClose={() => setWorkspacesOpen(false)} />}
 
       {paletteOpen && (
         <CommandPalette
