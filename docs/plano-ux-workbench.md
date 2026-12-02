@@ -197,6 +197,15 @@ cada fase.
   métodos, índices etc. com suas keywords; clicar navega no editor; editar valores simples
   (tipo, keywords, valor de parâmetro) reescreve o trecho no buffer (fica sujo até salvar).
   Parser UDL em `utils/udlClass.ts` (testado).
+
+  Dividida em 2 commits (ordem obrigatória).
+
+  - [x] **T4.3a Parser + painel só leitura.** `parseUdlClass` (cabeçalho, membros, keywords, faixas
+    de linha do cabeçalho e do corpo); painel à direita com grupos, filtro, destaque do membro sob o
+    cursor e clique para navegar. Comando "Alternar Inspector de classe" (Ver), estado persistido.
+  - [ ] **T4.3b Edição.** Editar tipo, keywords e valor de parâmetro reescreve só as linhas do
+    cabeçalho do membro (`startLine..headerEndLine`) no buffer da aba, que fica suja até salvar.
+    Respeita aba/raiz só leitura.
 - [ ] **T4.4 Importar servidores do Studio.** Comando Rust que lê
   `HKLM\SOFTWARE\(WOW6432Node\)Intersystems\Cache\Servers` (via `reg query`, sem crate nova) e
   devolve host/porta/nome; tela de pré-visualização para escolher quais criar.

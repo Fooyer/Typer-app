@@ -29,6 +29,7 @@ import * as monaco from "monaco-editor";
 import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
 import ApiTester from "./components/ApiTester";
+import ClassInspector from "./components/ClassInspector";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
 import ConnectionsPanel, {
   type ConnectionsPanelHandle,
@@ -96,6 +97,7 @@ import {
   type SessionState,
   type SessionTab,
 } from "./utils/session";
+import { loadInspectorOpen, saveInspectorOpen } from "./utils/inspectorPreference";
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
 import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
 import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
@@ -184,6 +186,7 @@ function App() {
   const [diagnostics, setDiagnostics] = useState<Record<string, Diagnostic[]>>({});
   const [panelOpen, setPanelOpen] = useState(initialSession.sidebarOpen);
   const [outputOpen, setOutputOpen] = useState(initialSession.outputOpen);
+  const [inspectorOpen, setInspectorOpen] = useState(loadInspectorOpen);
   const [outputResizing, setOutputResizing] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(initialSession.sidebarWidth);
   const [outputHeight, setOutputHeight] = useState(initialSession.outputHeight);
@@ -258,6 +261,7 @@ function App() {
   const sessionSaverRef = useRef(createSessionSaver(400));
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const isClsCodeTab = activeTab?.kind === "code" && /\.cls$/i.test(activeTab.docName ?? "");
   tabsRef.current = tabs;
 
   // Display titles (disambiguating suffix + tooltip) for server tabs. Connection names come from the
@@ -2100,6 +2104,18 @@ function App() {
       run: () => showActivityView("specs"),
     },
     {
+      id: "view.classInspector",
+      title: "Alternar Inspector de classe",
+      category: "Ver",
+      when: () => isClsCodeTab,
+      checked: () => inspectorOpen,
+      run: () =>
+        setInspectorOpen((open) => {
+          saveInspectorOpen(!open);
+          return !open;
+        }),
+    },
+    {
       id: "view.output",
       title: "Saída (Output)",
       category: "Ver",
@@ -2301,6 +2317,7 @@ function App() {
         "view.servers",
         "view.specs",
         "-",
+        "view.classInspector",
         "view.revealInExplorer",
         "view.sql",
       ],
@@ -2619,7 +2636,7 @@ function App() {
               </button>
             </div>
           </div>
-          <div className="editor-area">
+          <div className={`editor-area${inspectorOpen && isClsCodeTab ? " with-inspector" : ""}`}>
             <div
               className="editor-surface"
               style={{
@@ -2646,6 +2663,16 @@ function App() {
                 onCursorChange={cursorStore.set}
               />
             </div>
+            {inspectorOpen && isClsCodeTab && activeTab && (
+              <ClassInspector
+                content={activeTab.content}
+                onReveal={(line) => codeEditorRef.current?.revealLine(activeTab.id, line)}
+                onClose={() => {
+                  setInspectorOpen(false);
+                  saveInspectorOpen(false);
+                }}
+              />
+            )}
             {activeTab?.kind === "diff" && activeTab.diff && (
               <div className="editor-surface" key={activeTab.id}>
                 <DiffEditorView
