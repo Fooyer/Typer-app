@@ -4363,3 +4363,80 @@ button.update-pill-ready:hover {
   font-family: var(--mono);
   white-space: nowrap;
 }
+
+/* Status bar (T2.4) */
+.status-bar {
+  flex: 0 0 22px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 22px;
+  padding: 0 8px;
+  background: var(--bg-titlebar);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.status-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.status-live {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-item {
+  --env-color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.status-button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.status-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-h);
+}
+
+.status-error {
+  color: #f48771;
+}
+
+button.status-update {
+  color: var(--text-h);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.status-spinner {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
+  border-top-color: var(--text-h);
+  animation: connecting-spin 0.7s linear infinite;
+}

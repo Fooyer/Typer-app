@@ -3,6 +3,9 @@ import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft } from "lucide-react";
 import TitleBarCenter from "./components/TitleBarCenter";
+import StatusBar from "./components/StatusBar";
+import { resolveStatusContext, type CompileStatus } from "./utils/statusBar";
+import { cursorStore } from "./utils/cursorStore";
 import {
   back as navBackHistory,
   canBack,
@@ -166,6 +169,16 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState("");
   const [serverContext, setServerContext] = useState<ServerContextInfo | null>(null);
+  const [compileStatus, setCompileStatus] = useState<CompileStatus | null>(null);
+  const [busyAgentTabs, setBusyAgentTabs] = useState<ReadonlySet<string>>(new Set());
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hasElectronAPI) return;
+    window.electronAPI.app
+      .getVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion(null));
+  }, []);
   const [navHistory, setNavHistory] = useState<NavHistory>(emptyHistory);
   const navRef = useRef<NavHistory>(navHistory);
   // True while Back/Forward itself opens a document, so that navigation is not recorded again.
@@ -1346,6 +1359,8 @@ function App() {
 
       const parsed = parseCompileDiagnostics(output);
       setDiagnostics((prev) => ({ ...prev, [tab.id]: parsed }));
+      const errorCount = parsed.filter((d) => d.severity === "error").length;
+      setCompileStatus({ docName, ok: errorCount === 0, at: new Date(), errors: errorCount });
 
       // Compiling can change the document server-side (e.g. IRIS appends/updates a Storage
       // definition for persistent classes), so reload it instead of just marking the local edit as saved.
@@ -1367,6 +1382,7 @@ function App() {
       );
     } catch (error) {
       appendLog(`Erro ao salvar/compilar ${docName}: ${(error as Error).message}`, "error");
+      setCompileStatus({ docName, ok: false, at: new Date() });
     }
   }
 
@@ -2175,6 +2191,7 @@ function App() {
                 onContentChange={updateTabContent}
                 diagnostics={diagnostics}
                 theme={themeId}
+                onCursorChange={cursorStore.set}
               />
             </div>
             {activeTab?.kind === "welcome" && (
@@ -2242,6 +2259,15 @@ function App() {
                     namespace={tab.namespace!}
                     onLog={appendLog}
                     onDocumentSaved={handleAgentDocumentSaved}
+                    onBusyChange={(busy) =>
+                      setBusyAgentTabs((prev) => {
+                        if (prev.has(tab.id) === busy) return prev;
+                        const next = new Set(prev);
+                        if (busy) next.add(tab.id);
+                        else next.delete(tab.id);
+                        return next;
+                      })
+                    }
                   />
                 </div>
               ))}
@@ -2287,6 +2313,18 @@ function App() {
           </div>
         </div>
       </div>
+      <StatusBar
+        context={resolveStatusContext(activeTab, serverContext)}
+        showCursor={activeTab?.kind === "code"}
+        readOnly={!!activeTab?.readOnly}
+        readOnlyReason={activeTab?.readOnlyReason}
+        compile={compileStatus}
+        agentBusy={busyAgentTabs.size > 0}
+        version={appVersion}
+        updateStatus={updateStatus}
+        onOpenOutput={() => setOutputOpen(true)}
+        onInstallUpdate={() => void window.electronAPI.updater.install()}
+      />
 
       {pendingCloseTab && (
         <div className="modal-overlay" onClick={() => setPendingCloseId(null)}>

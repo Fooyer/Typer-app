@@ -46,6 +46,8 @@ interface AgentPanelProps {
    * the file explorer and reload any open tab for that document without the user having to do it
    * by hand. */
   onDocumentSaved?: (connectionId: string, namespace: string, docName: string) => void;
+  /** Fires whenever the agent starts or stops running (drives the status bar). */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 interface PendingWriteItem {
@@ -179,8 +181,20 @@ function ToolCard({ tool }: { tool: ChatToolEvent }) {
   );
 }
 
-function AgentPanel({ connectionId, namespace, onLog, onDocumentSaved }: AgentPanelProps) {
+function AgentPanel({
+  connectionId,
+  namespace,
+  onLog,
+  onDocumentSaved,
+  onBusyChange,
+}: AgentPanelProps) {
   const [running, setRunning] = useState(false);
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
+  useEffect(() => {
+    onBusyChangeRef.current?.(running);
+    return () => onBusyChangeRef.current?.(false);
+  }, [running]);
   const [prompt, setPrompt] = useState("");
   // The conversation itself (user + assistant messages), chronological order — persisted per
   // connection+namespace (see chatHistory.ts) so closing/reopening this tab (or restarting the

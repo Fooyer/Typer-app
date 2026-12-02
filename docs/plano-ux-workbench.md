@@ -117,7 +117,7 @@ cada fase.
   dropdown para trocar namespace. Direita: alternar sidebar e painel inferior. Voltar/avançar
   (Alt+←/→) com histórico de navegação (`utils/navHistory.ts`, testado) alimentado por abrir
   documento e ir para definição.
-- [ ] **T2.4 Barra de status.** Conexão + namespace (cor do ambiente), linha/coluna, só leitura /
+- [x] **T2.4 Barra de status.** Conexão + namespace (cor do ambiente), linha/coluna, só leitura /
   motivo, estado da última compilação, atividade do agente, versão/atualização.
 - [ ] **T2.5 Activity bar.** Coluna vertical à esquerda: Explorador, Busca, Servidores, Specs.
   A busca em arquivos sai da aba do output e vira view da sidebar (reaproveitando `SearchPanel`).

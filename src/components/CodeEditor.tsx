@@ -31,6 +31,8 @@ interface CodeEditorProps {
   onContentChange: (tabId: string, content: string) => void;
   diagnostics?: Record<string, Diagnostic[]>;
   theme?: string;
+  /** Cursor position + selection length of the shared editor; fires on moves and on tab switch. */
+  onCursorChange?: (pos: { line: number; column: number; selectionLength: number }) => void;
 }
 
 export interface CodeEditorHandle {
@@ -42,7 +44,7 @@ export interface CodeEditorHandle {
 }
 
 const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
-  { tabs, activeTabId, onContentChange, diagnostics, theme = "vs-dark" },
+  { tabs, activeTabId, onContentChange, diagnostics, theme = "vs-dark", onCursorChange },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +58,19 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
   const [ready, setReady] = useState(false);
 
   onContentChangeRef.current = onContentChange;
+  const onCursorChangeRef = useRef(onCursorChange);
+  onCursorChangeRef.current = onCursorChange;
+
+  function reportCursor(editor: monaco.editor.IStandaloneCodeEditor) {
+    const selection = editor.getSelection();
+    const model = editor.getModel();
+    if (!selection || !model) return;
+    onCursorChangeRef.current?.({
+      line: selection.positionLineNumber,
+      column: selection.positionColumn,
+      selectionLength: selection.isEmpty() ? 0 : model.getValueLengthInRange(selection),
+    });
+  }
 
   function refreshParameterDecorations(tabId: string, model: monaco.editor.ITextModel) {
     const previousIds = paramDecorationsRef.current.get(tabId) ?? [];
@@ -104,6 +119,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
           if (className) goToClassReference(className);
         },
       });
+      const editorForCursor = editorRef.current;
+      editorForCursor.onDidChangeCursorSelection(() => reportCursor(editorForCursor));
       setReady(true);
     });
 
@@ -183,6 +200,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
     const saved = viewStatesRef.current.get(activeTabId);
     if (saved) editor.restoreViewState(saved);
     shownTabIdRef.current = activeTabId;
+    reportCursor(editor);
   }, [ready, activeTabId, tabIdsKey]);
 
   // readOnly is an editor-level option (there's one shared editor across all tabs' models — see
