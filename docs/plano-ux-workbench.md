@@ -181,7 +181,7 @@ cada fase.
   - [x] **T3.5c SQL, API Tester e Agente.** Usam a raiz da aba ativa; sem raiz na aba ativa e com
     mais de uma raiz no workspace, um seletor rápido pergunta qual. A aba SQL abre com a conexão e o
     namespace da raiz já escolhidos.
-- [ ] **T3.6 Segurança em produção.** Em raiz de conexão `prod`: faixa colorida na barra de
+- [x] **T3.6 Segurança em produção.** Em raiz de conexão `prod`: faixa colorida na barra de
   título/abas, confirmação antes de salvar+compilar e antes de executar SQL; raiz "Só leitura"
   bloqueia edição (editor readOnly com motivo).
 

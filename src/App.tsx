@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ConnectionEnvDot } from "./components/EnvTag";
 import { computeTabTitles } from "./utils/tabTitles";
 import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
+import { getConnectionMeta, subscribeConnectionMeta, environmentColor } from "./utils/connectionMeta";
+import { confirmDialog } from "./components/ConfirmModal";
+import { createSessionSkips, effectiveReadOnly, isProdEnvironment, shouldConfirmProd } from "./utils/prodSafety";
 import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft } from "lucide-react";
@@ -278,6 +281,17 @@ function App() {
 
   // Scope (current / all / one root) of Quick Open and Find in Files, over the active workspace.
   const scopeRoots = useMemo(() => activeWorkspace(workspaceState)?.roots ?? [], [workspaceState]);
+  // T3.6: re-render when connection environments change, and remember per-connection "don't ask again".
+  const [, bumpMeta] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeConnectionMeta(bumpMeta), []);
+  const prodSkips = useRef(createSessionSkips()).current;
+  const prodMetaFor = (connectionId: string | undefined | null) => {
+    const meta = connectionId ? getConnectionMeta(connectionId) : undefined;
+    return isProdEnvironment(meta) && meta ? meta : undefined;
+  };
+  const tabRoOf = (tab: Tab) => effectiveReadOnly(tab, scopeRoots);
+  const activeProdMeta = prodMetaFor(activeTab?.connectionId ?? serverContext?.connectionId);
+  const prodColor = activeProdMeta ? environmentColor(activeProdMeta) : undefined;
   const scopeLabelOf = useCallback(
     (connectionId: string, namespace: string) =>
       rootLabelFor(connectionId, namespace, scopeRoots, connectionProfiles),
@@ -1515,12 +1529,28 @@ function App() {
     const tab = activeTab;
     if (!tab || !tab.connectionId || !tab.namespace || !tab.docName) return;
     const { connectionId, namespace, docName } = tab;
-    if (tab.readOnly) {
+    const ro = effectiveReadOnly(tab, scopeRoots);
+    if (ro.readOnly) {
       appendLog(
-        `Não é possível salvar "${docName}": ${tab.readOnlyReason ?? "o servidor marca este documento como somente leitura."}`,
-        "error",
+        `Não é possível salvar "${docName}": ${ro.reason ?? "o servidor marca este documento como somente leitura."}`,
+        "warn",
       );
       return;
+    }
+    if (shouldConfirmProd(getConnectionMeta(connectionId), connectionId, prodSkips)) {
+      const profile = connectionProfiles.find((p) => p.id === connectionId);
+      const profileName = profile ? profile.name || `${profile.host}:${profile.port}` : connectionId;
+      const answer = await confirmDialog({
+        title: "Salvar e compilar em PRODUÇÃO?",
+        details: [docName, `${profileName} · ${namespace}`],
+        confirmLabel: "Salvar e compilar",
+        allowSkip: true,
+      });
+      if (!answer.confirmed) {
+        appendLog(`Salvar e compilar "${docName}" cancelado.`, "info");
+        return;
+      }
+      if (answer.skipSession) prodSkips.skip(connectionId);
     }
     appendLog(`Salvando ${docName}…`);
     try {
@@ -2153,7 +2183,8 @@ function App() {
   return (
     <>
       <div
-        className="titlebar"
+        className={`titlebar${prodColor ? " prod-stripe" : ""}`}
+        style={prodColor ? ({ "--prod-stripe-color": prodColor } as React.CSSProperties) : undefined}
         onDoubleClick={() => hasElectronAPI && window.electronAPI.windowControls.toggleMaximize()}
       >
         <AppLogo />
@@ -2325,7 +2356,12 @@ function App() {
               {tabs.map((tab) => (
                 <div
                   key={tab.id}
-                  className={`tab${tab.id === activeTabId ? " active" : ""}${
+                  style={
+                    prodMetaFor(tab.connectionId)
+                      ? ({ "--prod-stripe-color": environmentColor(prodMetaFor(tab.connectionId)!) } as React.CSSProperties)
+                      : undefined
+                  }
+                  className={`tab${prodMetaFor(tab.connectionId) ? " prod-tab" : ""}${tab.id === activeTabId ? " active" : ""}${
                     dragTabId === tab.id ? " dragging" : ""
                   }${tabDrop?.id === tab.id ? (tabDrop.after ? " drop-after" : " drop-before") : ""}`}
                   draggable
@@ -2370,7 +2406,7 @@ function App() {
                     if (event.button === 1) closeTab(tab.id);
                   }}
                   title={
-                    [tabDisplay.get(tab.id)?.tooltip, tab.readOnly ? (tab.readOnlyReason ?? "Somente leitura") : undefined]
+                    [tabDisplay.get(tab.id)?.tooltip, tabRoOf(tab).readOnly ? (tabRoOf(tab).reason ?? "Somente leitura") : undefined]
                       .filter(Boolean)
                       .join(" — ") || undefined
                   }
@@ -2382,7 +2418,7 @@ function App() {
                     {tab.kind === "agent" && <Icon icon={Bot} size={14} />}
                     {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
                     {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
-                    {tab.readOnly && <Icon icon={Lock} size={14} />}
+                    {tabRoOf(tab).readOnly && <Icon icon={Lock} size={14} />}
                     {tabDisplay.get(tab.id)?.title ?? tab.title}
                     {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
                   </span>
@@ -2429,7 +2465,7 @@ function App() {
                     id: tab.id,
                     title: tab.title,
                     content: tab.content,
-                    readOnly: tab.readOnly,
+                    readOnly: effectiveReadOnly(tab, scopeRoots).readOnly,
                   }))}
                 activeTabId={
                   activeTab?.kind === "code" || activeTab?.kind === "spec" ? activeTabId : null
@@ -2551,8 +2587,8 @@ function App() {
       <StatusBar
         context={resolveStatusContext(activeTab, serverContext)}
         showCursor={activeTab?.kind === "code"}
-        readOnly={!!activeTab?.readOnly}
-        readOnlyReason={activeTab?.readOnlyReason}
+        readOnly={activeTab ? effectiveReadOnly(activeTab, scopeRoots).readOnly : false}
+        readOnlyReason={activeTab ? effectiveReadOnly(activeTab, scopeRoots).reason : undefined}
         compile={compileStatus}
         agentBusy={busyAgentTabs.size > 0}
         version={appVersion}

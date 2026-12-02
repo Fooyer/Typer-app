@@ -3,6 +3,12 @@ import { ChevronDown, ChevronUp, Play } from "lucide-react";
 import { Icon } from "./Icon";
 import type { ConnectionProfile, AtelierQueryResult } from "../platform/types";
 import type { LogLevel } from "./OutputPanel";
+import { confirmDialog } from "./ConfirmModal";
+import { getConnectionMeta } from "../utils/connectionMeta";
+import { createSessionSkips, shouldConfirmProd } from "../utils/prodSafety";
+
+// Module-level so the "don't ask again" choice is shared by every SQL tab for the whole session.
+const sqlProdSkips = createSessionSkips();
 
 interface SqlRunnerProps {
   onLog: (message: string, level?: LogLevel) => void;
@@ -132,6 +138,17 @@ function SqlRunner({
 
   async function runQuery() {
     if (!connectionId || !namespace || !sql.trim()) return;
+    if (shouldConfirmProd(getConnectionMeta(connectionId), connectionId, sqlProdSkips)) {
+      const profileName = connections.find((c) => c.id === connectionId)?.name ?? connectionId;
+      const answer = await confirmDialog({
+        title: "Executar SQL em PRODUÇÃO?",
+        details: [`${profileName} · ${namespace}`, sql.trim().slice(0, 200) + (sql.trim().length > 200 ? "…" : "")],
+        confirmLabel: "Executar",
+        allowSkip: true,
+      });
+      if (!answer.confirmed) return;
+      if (answer.skipSession) sqlProdSkips.skip(connectionId);
+    }
     setRunning(true);
     setError(null);
     setResult(null);
