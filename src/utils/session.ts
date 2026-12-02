@@ -2,6 +2,8 @@
 // (testable without a DOM); App.tsx owns the restore flow. Only references are stored — never
 // document content: code tabs are refetched from the server, so unsaved edits are not restored.
 // Mirrors the localStorage pattern of themePreference.ts / accentPreference.ts.
+import { DEFAULT_ACTIVITY_VIEW, isActivityView, type ActivityView } from "./activityView";
+
 export const SESSION_STORAGE_KEY = "typer.session";
 export const SESSION_VERSION = 1;
 
@@ -25,6 +27,8 @@ export interface SessionState {
   tabs: SessionTab[];
   /** Index into `tabs` of the active tab, or null (e.g. the Welcome tab was active). */
   activeIndex: number | null;
+  /** Activity bar view shown in the sidebar. */
+  activeView: ActivityView;
 }
 
 export const DEFAULT_SESSION: SessionState = {
@@ -35,6 +39,7 @@ export const DEFAULT_SESSION: SessionState = {
   outputOpen: true,
   tabs: [],
   activeIndex: null,
+  activeView: DEFAULT_ACTIVITY_VIEW,
 };
 
 /** The subset of `Storage` used here, so tests can inject an in-memory one. */
@@ -117,6 +122,7 @@ export function parseSession(raw: string | null): SessionState {
     outputOpen: typeof obj.outputOpen === "boolean" ? obj.outputOpen : DEFAULT_SESSION.outputOpen,
     tabs,
     activeIndex,
+    activeView: isActivityView(obj.activeView) ? obj.activeView : DEFAULT_ACTIVITY_VIEW,
   };
 }
 

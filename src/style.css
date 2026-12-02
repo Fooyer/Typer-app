@@ -3936,6 +3936,12 @@ button.update-pill-ready:hover {
   gap: 2px;
 }
 
+.output-panel-title {
+  font-size: 11px;
+  color: var(--text-h);
+  padding: 2px 8px;
+}
+
 .output-panel-tabs button {
   font: inherit;
   font-size: 11px;
@@ -4439,4 +4445,69 @@ button.status-update {
   border: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
   border-top-color: var(--text-h);
   animation: connecting-spin 0.7s linear infinite;
+}
+
+/* Activity bar (left of the sidebar, always visible) */
+.activity-bar {
+  flex: 0 0 44px;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--bg-titlebar);
+  border-right: 1px solid var(--border);
+}
+
+.activity-bar-item {
+  position: relative;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--text);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.activity-bar-item:hover {
+  color: var(--text-h);
+}
+
+.activity-bar-item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.activity-bar-item.active {
+  color: var(--text-h);
+}
+
+.activity-bar-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--accent);
+}
+
+/* Per-view wrappers inside the sidebar grid: transparent to layout when visible. */
+.sidebar-view {
+  display: contents;
+}
+
+.sidebar-view[hidden] {
+  display: none;
+}
+
+.sidebar-search[hidden] {
+  display: none;
+}
+
+.sidebar-search {
+  display: flex;
+  flex-direction: column;
 }

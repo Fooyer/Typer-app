@@ -8,6 +8,23 @@ export interface SearchMatch {
   text: string;
 }
 
+/** Search state lifted into App so results survive switching sidebar views. */
+export interface SearchPanelState {
+  query: string;
+  onQueryChange: (value: string) => void;
+  mask: string;
+  onMaskChange: (value: string) => void;
+  caseSensitive: boolean;
+  onCaseSensitiveChange: (value: boolean) => void;
+  onSearch: () => void;
+  onCancel: () => void;
+  running: boolean;
+  status: string;
+  results: SearchMatch[];
+  onOpenResult: (docName: string, line: number) => void;
+  focusToken: number;
+}
+
 interface SearchPanelProps {
   query: string;
   onQueryChange: (value: string) => void;

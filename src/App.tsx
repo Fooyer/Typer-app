@@ -30,7 +30,10 @@ import ConnectionsPanel, {
 import MenuBar, { type MenuDef } from "./components/MenuBar";
 import { buildMenus, type Command, type MenuLayout } from "./commands/registry";
 import { useCommandDispatcher } from "./commands/useCommandDispatcher";
-import OutputPanel, { type LogLevel, type LogLine, type OutputTab } from "./components/OutputPanel";
+import OutputPanel, { type LogLevel, type LogLine } from "./components/OutputPanel";
+import ActivityBar from "./components/ActivityBar";
+import SearchPanel from "./components/SearchPanel";
+import { nextSidebarState, type ActivityView } from "./utils/activityView";
 import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import type { SearchMatch } from "./components/SearchPanel";
@@ -183,7 +186,7 @@ function App() {
   const navRef = useRef<NavHistory>(navHistory);
   // True while Back/Forward itself opens a document, so that navigation is not recorded again.
   const navSuppressRef = useRef(false);
-  const [outputTab, setOutputTab] = useState<OutputTab>("log");
+  const [activeView, setActiveView] = useState<ActivityView>(initialSession.activeView);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMask, setSearchMask] = useState("");
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
@@ -933,9 +936,21 @@ function App() {
     }
   }
 
+  /** Activity bar click: toggles the sidebar on the active view, or switches view and opens it. */
+  function selectActivityView(view: ActivityView) {
+    const next = nextSidebarState({ view: activeView, open: panelOpen }, view);
+    setActiveView(next.view);
+    setPanelOpen(next.open);
+  }
+
+  /** Always shows the view (never toggles) — used by the keyboard commands. */
+  function showActivityView(view: ActivityView) {
+    setActiveView(view);
+    setPanelOpen(true);
+  }
+
   function openFindInFiles() {
-    setOutputOpen(true);
-    setOutputTab("search");
+    showActivityView("search");
     setSearchFocusToken((token) => token + 1);
   }
 
@@ -1488,9 +1503,10 @@ function App() {
       outputOpen,
       tabs: descriptors,
       activeIndex,
+      activeView,
     };
     sessionSaverRef.current.schedule(state);
-  }, [sessionReady, tabs, activeTabId, sidebarWidth, panelOpen, outputHeight, outputOpen]);
+  }, [sessionReady, tabs, activeTabId, sidebarWidth, panelOpen, outputHeight, outputOpen, activeView]);
 
   // Flush a pending debounced save when the window goes away.
   useEffect(() => {
@@ -1717,10 +1733,29 @@ function App() {
     },
     {
       id: "view.connections",
-      title: "Conexões",
+      title: "Barra Lateral",
       category: "Ver",
       checked: () => panelOpen,
       run: () => setPanelOpen((open) => !open),
+    },
+    {
+      id: "view.explorer",
+      title: "Explorador",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+E",
+      run: () => showActivityView("explorer"),
+    },
+    {
+      id: "view.servers",
+      title: "Servidores",
+      category: "Ver",
+      run: () => showActivityView("servers"),
+    },
+    {
+      id: "view.specs",
+      title: "Specs",
+      category: "Ver",
+      run: () => showActivityView("specs"),
     },
     {
       id: "view.output",
@@ -1759,7 +1794,7 @@ function App() {
     },
     {
       id: "view.findInFiles",
-      title: "Localizar em Arquivos…",
+      title: "Busca",
       category: "Ver",
       shortcut: "Ctrl+Shift+F",
       run: openFindInFiles,
@@ -1907,9 +1942,13 @@ function App() {
         "-",
         "view.connections",
         "view.output",
-        "view.revealInExplorer",
         "-",
+        "view.explorer",
         "view.findInFiles",
+        "view.servers",
+        "view.specs",
+        "-",
+        "view.revealInExplorer",
         "view.sql",
       ],
     },
@@ -2048,11 +2087,14 @@ function App() {
         </div>
       </div>
       <div className="workbench">
+        <ActivityBar activeView={activeView} sidebarOpen={panelOpen} onSelect={selectActivityView} />
         {/* Kept mounted when closed so the connection, namespace and tree state survive. */}
         <>
             <div className="sidebar-container" style={{ width: sidebarWidth, display: panelOpen ? undefined : "none" }}>
+              <div className="sidebar-view" hidden={activeView === "search"}>
               <ConnectionsPanel
                 ref={connectionsPanelRef}
+                view={activeView === "search" ? "explorer" : activeView}
                 onOpenDocument={handleOpenDocument}
                 onLog={appendLog}
                 onDocumentDeleted={handleDocumentDeleted}
@@ -2075,6 +2117,25 @@ function App() {
                     : null
                 }
               />
+              </div>
+              <div className="sidebar sidebar-search" hidden={activeView !== "search"}>
+                <SearchPanel
+                  query={searchQuery}
+                  onQueryChange={setSearchQuery}
+                  mask={searchMask}
+                  onMaskChange={setSearchMask}
+                  caseSensitive={searchCaseSensitive}
+                  onCaseSensitiveChange={setSearchCaseSensitive}
+                  onSearch={() => void runFindInFiles()}
+                  onCancel={cancelSearch}
+                  running={searchRunning}
+                  status={searchStatus}
+                  results={searchResults}
+                  onOpenResult={(docName, line) => void openSearchResult(docName, line)}
+                  focusToken={searchFocusToken}
+                  active={activeView === "search"}
+                />
+              </div>
             </div>
             {panelOpen && <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />}
         </>
@@ -2285,28 +2346,6 @@ function App() {
             <OutputPanel
               lines={logLines}
               onClear={() => setLogLines([])}
-              activeTab={outputTab}
-              // Picking a tab while collapsed also reopens the panel — same one-click reopen the
-              // old separate collapsed bar gave, just without swapping in a different component.
-              onActiveTabChange={(tab) => {
-                setOutputTab(tab);
-                setOutputOpen(true);
-              }}
-              search={{
-                query: searchQuery,
-                onQueryChange: setSearchQuery,
-                mask: searchMask,
-                onMaskChange: setSearchMask,
-                caseSensitive: searchCaseSensitive,
-                onCaseSensitiveChange: setSearchCaseSensitive,
-                onSearch: () => void runFindInFiles(),
-                onCancel: cancelSearch,
-                running: searchRunning,
-                status: searchStatus,
-                results: searchResults,
-                onOpenResult: (docName, line) => void openSearchResult(docName, line),
-                focusToken: searchFocusToken,
-              }}
               collapsed={!outputOpen}
               onToggleCollapsed={() => setOutputOpen((open) => !open)}
             />

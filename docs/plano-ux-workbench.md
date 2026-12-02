@@ -119,7 +119,7 @@ cada fase.
   documento e ir para definição.
 - [x] **T2.4 Barra de status.** Conexão + namespace (cor do ambiente), linha/coluna, só leitura /
   motivo, estado da última compilação, atividade do agente, versão/atualização.
-- [ ] **T2.5 Activity bar.** Coluna vertical à esquerda: Explorador, Busca, Servidores, Specs.
+- [x] **T2.5 Activity bar.** Coluna vertical à esquerda: Explorador, Busca, Servidores, Specs.
   A busca em arquivos sai da aba do output e vira view da sidebar (reaproveitando `SearchPanel`).
   Conexões viram a view "Servidores". View ativa persistida.
 

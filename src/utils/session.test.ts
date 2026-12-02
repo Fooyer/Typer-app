@@ -36,7 +36,23 @@ const sample: SessionState = {
     { kind: "sql", query: "SELECT 1" },
   ],
   activeIndex: 1,
+  activeView: "servers",
 };
+
+describe("activeView", () => {
+  it("falls back to explorer for old sessions without it", () => {
+    const { activeView: _omit, ...old } = sample;
+    expect(parseSession(JSON.stringify(old)).activeView).toBe("explorer");
+  });
+
+  it("falls back to explorer for an unknown value", () => {
+    expect(parseSession(JSON.stringify({ ...sample, activeView: "nope" })).activeView).toBe("explorer");
+  });
+
+  it("keeps a valid value", () => {
+    expect(parseSession(JSON.stringify({ ...sample, activeView: "search" })).activeView).toBe("search");
+  });
+});
 
 describe("serializeSession / parseSession", () => {
   it("round-trips a valid session", () => {

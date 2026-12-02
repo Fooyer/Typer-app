@@ -47,6 +47,8 @@ interface ConnectionsPanelProps {
   activeDocument?: { connectionId: string; namespace: string; docName: string } | null;
   /** Fired when the active connection, its namespace or the namespace list changes. */
   onContextChange?: (context: ServerContextInfo | null) => void;
+  /** Which sections are visible. The others stay mounted (display: none) so state survives. */
+  view?: "explorer" | "servers" | "specs";
 }
 
 /** What the title bar's context chip shows; null when no connection is active. */
@@ -116,6 +118,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onSpecRenamed,
       activeDocument = null,
       onContextChange,
+      view = "explorer",
     }: ConnectionsPanelProps,
     ref,
   ) {
@@ -687,6 +690,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
 
     return (
       <div className="sidebar">
+        <div className="sidebar-view" hidden={view !== "explorer"}>
         <SidebarSection
           title="Explorador"
           collapsed={explorerCollapsed}
@@ -714,7 +718,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         >
           {!activeId ? (
             <p className="connection-status">
-              Conecte-se a um servidor abaixo para navegar pelos arquivos.
+              Conecte-se a um servidor na vista Servidores para navegar pelos arquivos.
             </p>
           ) : (
             <div className="documents-list" onContextMenu={handleContextMenu}>
@@ -759,7 +763,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             </div>
           )}
         </SidebarSection>
+        </div>
 
+        <div className="sidebar-view" hidden={view !== "specs"}>
         <SpecsPanel
           connectionId={activeId}
           namespace={activeNamespace || null}
@@ -770,12 +776,13 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           onSpecRenamed={onSpecRenamed}
           onLog={onLog}
         />
+        </div>
 
+        <div className="sidebar-view" hidden={view !== "servers"}>
         <SidebarSection
           title="Conexões"
           collapsed={connectionsCollapsed}
           onToggleCollapsed={() => setConnectionsCollapsed((value) => !value)}
-          grow={false}
           actions={
             <button type="button" onClick={newConnection} title="Nova conexão">
               +
@@ -826,6 +833,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             )}
           </ul>
         </SidebarSection>
+        </div>
 
         {formOpen && (
           <div className="modal-overlay" onClick={() => setFormOpen(false)}>
