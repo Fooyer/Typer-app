@@ -131,7 +131,7 @@ cada fase.
 - [x] **T3.2 Modelo de workspace.** `utils/workspaces.ts` (testado): CRUD de workspaces e raízes,
   workspace ativo, migração (sem workspace salvo → cria "Padrão" vazio; se houver última conexão
   da sessão, adiciona como raiz). Remover raízes de conexões excluídas.
-- [ ] **T3.3 Explorador multi-root.** Refatorar `ConnectionsPanel` → explorador de workspace:
+- [x] **T3.3 Explorador multi-root.** Refatorar `ConnectionsPanel` → explorador de workspace:
   cada raiz é um nó de topo "Conexão · NAMESPACE" com tag de ambiente, carregamento/erro próprios,
   menu de contexto (Atualizar, Remover do workspace, Só leitura, Trocar namespace). Hook
   `useRootDocuments`. Novo arquivo/classe/exportar operam na raiz do nó clicado. Conectar a um
@@ -158,7 +158,7 @@ cada fase.
     ativa. `refreshDocuments`/`revealDocument` vão para a raiz com o mesmo connectionId+namespace.
     Excluir conexão → `pruneConnections`. Índice de classes = união das raízes carregadas.
     Workspace vazio → mensagem apontando para Servidores.
-  - [ ] **T3.3c Menu da raiz.** Clique direito no cabeçalho: Atualizar, Novo arquivo, Nova classe,
+  - [x] **T3.3c Menu da raiz.** Clique direito no cabeçalho: Atualizar, Novo arquivo, Nova classe,
     Exportar…, Trocar namespace (lista vinda do servidor), Só leitura (só alterna a flag; o bloqueio é
     da T3.6), Remover do workspace.
 - [ ] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,

@@ -983,6 +983,36 @@ button.update-pill-ready:hover {
   background: var(--bg-menu-selection);
 }
 
+.context-menu li.has-submenu {
+  position: relative;
+}
+
+.context-menu li.separator-before {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-menu);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.context-menu .menu-submenu-arrow {
+  float: right;
+  margin-left: 12px;
+  opacity: 0.7;
+}
+
+.context-menu.context-submenu {
+  position: absolute;
+  left: 100%;
+  top: -5px;
+  margin-left: 2px;
+}
+
+.explorer-root-lock {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.7;
+}
+
 .context-menu li.disabled {
   opacity: 0.45;
   cursor: default;

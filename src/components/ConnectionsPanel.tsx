@@ -4,10 +4,15 @@ import {
   Braces,
   ChevronDown,
   ChevronRight,
+  Check,
   Copy,
   FilePlus,
+  ArrowLeftRight,
+  Lock,
   Pencil,
+  RefreshCw,
   Server,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -33,6 +38,7 @@ import {
   addRoot,
   getWorkspaces,
   pruneConnections,
+  removeRoot,
   updateRoot,
   updateWorkspaces,
   useWorkspaces,
@@ -44,6 +50,12 @@ import {
   resolveActiveRootId,
   rootHeaderLabel,
 } from "../utils/explorerRoots";
+import {
+  buildRootMenu,
+  flattenNamespaceItems,
+  type RootMenuAction,
+  type RootMenuItemId,
+} from "../utils/rootMenu";
 import SpecsPanel from "./SpecsPanel";
 import type { LogLevel } from "./OutputPanel";
 
@@ -161,6 +173,11 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     >(null);
     const [connectingTo, setConnectingTo] = useState<string | null>(null);
     const rootHandles = useRef(new Map<string, RootExplorerHandle>());
+    // Menu actions waiting for a root's RootExplorer to mount (the root was never expanded).
+    const pendingActions = useRef(new Map<string, RootMenuAction>());
+    const [rootMenu, setRootMenu] = useState<
+      { rootId: string; x: number; y: number; submenu: boolean } | null
+    >(null);
     // Root whose first load ends the "Conectando…" overlay.
     const pendingConnectRootRef = useRef<string | null>(null);
     const namespaceRequests = useRef(new Map<string, Promise<string[]>>());
@@ -485,10 +502,10 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       setConnectingTo(null);
     }
 
-    /** Switches the active root to another namespace of its connection. */
-    function changeNamespace(namespace: string) {
+    /** Switches a root (the active one by default) to another namespace of its connection. */
+    function changeNamespace(namespace: string, rootId?: string) {
       const workspace = activeWorkspace(getWorkspaces());
-      const root = currentActiveRoot();
+      const root = rootId ? currentRoots().find((r) => r.id === rootId) : currentActiveRoot();
       if (!root || !namespace) return;
       if (namespace === root.namespace) {
         // Same namespace: no prop change to trigger a load, so reload explicitly (as before).
@@ -517,6 +534,197 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       rootHandles.current.get(rootId)?.openContextMenu(event.clientX, event.clientY);
     }
 
+    function runHandleAction(handle: RootExplorerHandle, action: RootMenuAction) {
+      if (action === "refresh") handle.refresh(true);
+      else if (action === "newFile") handle.openNewFileDialog();
+      else if (action === "newClass") handle.openNewClassDialog();
+      else handle.openExportDialog([]);
+    }
+
+    /** Runs a handle action on a root, expanding it first; if it isn't mounted yet the action waits
+     * for the mount (see the ref callback in renderRoot). */
+    function runRootAction(rootId: string, action: RootMenuAction) {
+      const handle = rootHandles.current.get(rootId);
+      expandRoot(rootId);
+      if (handle) {
+        runHandleAction(handle, action);
+      } else {
+        pendingActions.current.set(rootId, action);
+      }
+    }
+
+    /** Called when a root's RootExplorer mounts. Mounting already loads, so "refresh" is dropped. */
+    function consumePendingAction(rootId: string, handle: RootExplorerHandle) {
+      const action = pendingActions.current.get(rootId);
+      if (!action) return;
+      pendingActions.current.delete(rootId);
+      if (action === "refresh") return;
+      setTimeout(() => runHandleAction(handle, action), 0);
+    }
+
+    function openRootMenu(rootId: string, x: number, y: number) {
+      const root = currentRoots().find((r) => r.id === rootId);
+      if (!root) return;
+      activateRoot(rootId);
+      setRootMenu({ rootId, x, y, submenu: false });
+      if (hasElectronAPI) void ensureNamespaces(root.connectionId);
+    }
+
+    function performRemoveRoot(rootId: string) {
+      const workspace = activeWorkspace(getWorkspaces());
+      updateWorkspaces((state) => removeRoot(state, workspace.id, rootId));
+      pendingActions.current.delete(rootId);
+      rootHandles.current.delete(rootId);
+      const without = <T,>(set: ReadonlySet<T>, value: T) => {
+        if (!set.has(value)) return set;
+        const next = new Set(set);
+        next.delete(value);
+        return next;
+      };
+      setOpenRoots((current) => without(current, rootId));
+      setVisitedRoots((current) => without(current, rootId));
+      setRootStatus((current) => {
+        if (!(rootId in current)) return current;
+        const { [rootId]: _removed, ...rest } = current;
+        return rest;
+      });
+      if (pendingConnectRootRef.current === rootId) {
+        pendingConnectRootRef.current = null;
+        setConnectingTo(null);
+      }
+    }
+
+    function handleRootMenuItem(root: WorkspaceRoot, id: RootMenuItemId) {
+      setRootMenu(null);
+      if (id === "readOnly") {
+        const workspace = activeWorkspace(getWorkspaces());
+        updateWorkspaces((state) =>
+          updateRoot(state, workspace.id, root.id, { readOnly: !root.readOnly }),
+        );
+      } else if (id === "remove") {
+        performRemoveRoot(root.id);
+      } else if (id !== "namespace") {
+        runRootAction(root.id, id);
+      }
+    }
+
+    // The root menu closes on any outside click and on Esc.
+    useEffect(() => {
+      if (!rootMenu) return;
+      const close = () => setRootMenu(null);
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setRootMenu(null);
+      };
+      window.addEventListener("click", close);
+      window.addEventListener("keydown", onKey);
+      return () => {
+        window.removeEventListener("click", close);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [rootMenu]);
+
+    function renderRootMenu() {
+      if (!rootMenu) return null;
+      const root = roots.find((r) => r.id === rootMenu.rootId);
+      if (!root) return null;
+      const connection = connections.find((c) => c.id === root.connectionId);
+      const { missing } = rootHeaderLabel(root, connection);
+      const known = namespacesByConnection[root.connectionId];
+      const items = buildRootMenu({
+        root,
+        missing,
+        namespaces: known ?? [],
+        loading: known === undefined,
+      });
+      const icons: Record<RootMenuItemId, typeof Check> = {
+        refresh: RefreshCw,
+        newFile: FilePlus,
+        newClass: Braces,
+        export: Upload,
+        namespace: ArrowLeftRight,
+        readOnly: Lock,
+        remove: Trash2,
+      };
+      const left = Math.max(0, Math.min(rootMenu.x, window.innerWidth - 190));
+      const top = Math.max(0, Math.min(rootMenu.y, window.innerHeight - 230));
+      return (
+        <ul
+          className="context-menu"
+          role="menu"
+          style={{ left, top }}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {items.map((item) => {
+            const separatorBefore = item.id === "readOnly" || item.id === "remove";
+            const checkIcon = item.checked !== undefined;
+            return (
+              <li
+                key={item.id}
+                role={checkIcon ? "menuitemcheckbox" : "menuitem"}
+                aria-checked={checkIcon ? item.checked : undefined}
+                aria-haspopup={item.submenu ? "menu" : undefined}
+                className={`${item.disabled ? "disabled" : ""}${item.submenu ? " has-submenu" : ""}${separatorBefore ? " separator-before" : ""}`}
+                onMouseEnter={() =>
+                  setRootMenu((current) =>
+                    current && current.submenu !== !!item.submenu && !item.disabled
+                      ? { ...current, submenu: !!item.submenu }
+                      : current,
+                  )
+                }
+                onClick={(event) => {
+                  if (item.submenu) {
+                    event.stopPropagation();
+                    setRootMenu((current) => current && { ...current, submenu: true });
+                    return;
+                  }
+                  handleRootMenuItem(root, item.id);
+                }}
+              >
+                <span className="menu-icon">
+                  {checkIcon ? (
+                    item.checked ? <Icon icon={Check} size={14} /> : null
+                  ) : (
+                    <Icon icon={icons[item.id]} size={14} />
+                  )}
+                </span>
+                {item.label}
+                {item.submenu && (
+                  <span className="menu-submenu-arrow">
+                    <Icon icon={ChevronRight} size={12} />
+                  </span>
+                )}
+                {item.submenu && rootMenu.submenu && !item.disabled && (
+                  <ul className="context-menu context-submenu" role="menu">
+                    {flattenNamespaceItems({
+                      namespaces: known ?? [],
+                      current: root.namespace,
+                      loading: known === undefined,
+                    }).map((ns) => (
+                      <li
+                        key={ns.id}
+                        role="menuitemradio"
+                        aria-checked={ns.checked}
+                        className={ns.disabled ? "disabled" : undefined}
+                        onClick={() => {
+                          setRootMenu(null);
+                          if (ns.namespace) changeNamespace(ns.namespace, root.id);
+                        }}
+                      >
+                        <span className="menu-icon">
+                          {ns.checked ? <Icon icon={Check} size={14} /> : null}
+                        </span>
+                        {ns.label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      );
+    }
+
     function renderRoot(root: WorkspaceRoot) {
       const connection = connections.find((c) => c.id === root.connectionId);
       const { text, missing } = rootHeaderLabel(root, connection);
@@ -536,15 +744,28 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             aria-expanded={open}
             title={missing ? `Conexão ${root.connectionId} não existe mais` : text}
             onClick={() => toggleRoot(root.id)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openRootMenu(root.id, event.clientX, event.clientY);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 toggleRoot(root.id);
+              } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                event.preventDefault();
+                const rect = event.currentTarget.getBoundingClientRect();
+                openRootMenu(root.id, rect.left, rect.bottom);
               }
             }}
           >
             <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
             <span className="explorer-root-title">{text}</span>
+            {root.readOnly && (
+              <span className="explorer-root-lock" title="Só leitura" aria-label="Só leitura">
+                <Icon icon={Lock} size={11} />
+              </span>
+            )}
             <ConnectionEnvTag connectionId={root.connectionId} />
             {status?.loading && (
               <span className="explorer-root-status" title="Carregando…" aria-label="Carregando">
@@ -565,8 +786,10 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             >
               <RootExplorer
                 ref={(handle) => {
-                  if (handle) rootHandles.current.set(root.id, handle);
-                  else rootHandles.current.delete(root.id);
+                  if (handle) {
+                    rootHandles.current.set(root.id, handle);
+                    consumePendingAction(root.id, handle);
+                  } else rootHandles.current.delete(root.id);
                 }}
                 connectionId={root.connectionId}
                 namespace={root.namespace}
@@ -679,6 +902,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           )}
         </SidebarSection>
         </div>
+        {renderRootMenu()}
 
         <div className="sidebar-view" hidden={view !== "specs"}>
         <SpecsPanel
