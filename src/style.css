@@ -5079,3 +5079,124 @@ button.status-update {
   padding: 8px;
   opacity: 0.7;
 }
+
+.class-inspector-item {
+  position: relative;
+}
+
+.class-inspector-item .class-inspector-row {
+  padding-right: 28px;
+}
+
+.class-inspector-edit {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  display: none;
+  padding: 2px;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.class-inspector-item:hover .class-inspector-edit,
+.class-inspector-edit:focus-visible {
+  display: inline-flex;
+}
+
+.class-inspector-edit:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.class-inspector-edit:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.class-inspector-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 8px 6px 20px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-input);
+}
+
+.class-inspector-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.class-inspector-field > span {
+  flex: none;
+  width: 48px;
+  opacity: 0.75;
+}
+
+.class-inspector-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  background: var(--bg-input);
+  color: var(--text-input);
+  border: 1px solid var(--border-input);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.class-inspector-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.class-inspector-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.class-inspector-chip.editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.class-inspector-chip.editable button {
+  display: inline-flex;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.class-inspector-error {
+  color: var(--text-error, #f14c4c);
+  font-size: 11px;
+}
+
+.class-inspector-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.class-inspector-actions button {
+  padding: 2px 10px;
+  background: var(--bg-hover);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}

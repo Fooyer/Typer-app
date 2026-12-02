@@ -193,7 +193,7 @@ cada fase.
 - [x] **T4.2 Importar XML.** Arquivo → Importar XML…: seleciona arquivos `.xml`, converte via
   `POST /api/atelier/v7/{ns}/cvt/xml/doc` usando o `callRoute` existente (exige API ≥ 7; abaixo
   disso, mensagem explicando). Mostra a lista de documentos, confirma, salva e compila.
-- [ ] **T4.3 Inspector de classe.** Painel lateral da aba `.cls`: lista parâmetros, propriedades,
+- [x] **T4.3 Inspector de classe.** Painel lateral da aba `.cls`: lista parâmetros, propriedades,
   métodos, índices etc. com suas keywords; clicar navega no editor; editar valores simples
   (tipo, keywords, valor de parâmetro) reescreve o trecho no buffer (fica sujo até salvar).
   Parser UDL em `utils/udlClass.ts` (testado).
@@ -203,7 +203,7 @@ cada fase.
   - [x] **T4.3a Parser + painel só leitura.** `parseUdlClass` (cabeçalho, membros, keywords, faixas
     de linha do cabeçalho e do corpo); painel à direita com grupos, filtro, destaque do membro sob o
     cursor e clique para navegar. Comando "Alternar Inspector de classe" (Ver), estado persistido.
-  - [ ] **T4.3b Edição.** Editar tipo, keywords e valor de parâmetro reescreve só as linhas do
+  - [x] **T4.3b Edição.** Editar tipo, keywords e valor de parâmetro reescreve só as linhas do
     cabeçalho do membro (`startLine..headerEndLine`) no buffer da aba, que fica suja até salvar.
     Respeita aba/raiz só leitura.
 - [ ] **T4.4 Importar servidores do Studio.** Comando Rust que lê

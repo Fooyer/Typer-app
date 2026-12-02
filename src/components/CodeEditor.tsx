@@ -40,6 +40,8 @@ export interface CodeEditorHandle {
   insertTextAtCursor: (text: string) => void;
   setTabContent: (tabId: string, content: string) => void;
   revealLine: (tabId: string, line: number) => void;
+  /** Replaces whole lines (1-based, inclusive) through the model's undo stack. */
+  replaceLines: (tabId: string, startLine: number, endLine: number, text: string) => boolean;
   runAction: (actionId: string) => void;
 }
 
@@ -263,6 +265,20 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
       if (!editor) return;
       editor.focus();
       editor.trigger("menu", actionId, null);
+    },
+    replaceLines: (tabId: string, startLine: number, endLine: number, text: string) => {
+      const model = modelsRef.current.get(tabId);
+      if (!model || startLine < 1 || endLine < startLine || endLine > model.getLineCount()) return false;
+      const range = new monaco.Range(startLine, 1, endLine, model.getLineMaxColumn(endLine));
+      const editor = editorRef.current;
+      if (editor && editor.getModel() === model) {
+        editor.pushUndoStop();
+        editor.executeEdits("class-inspector", [{ range, text }]);
+        editor.pushUndoStop();
+      } else {
+        model.pushEditOperations([], [{ range, text }], () => null);
+      }
+      return true;
     },
     revealLine: (tabId: string, line: number) => {
       const editor = editorRef.current;

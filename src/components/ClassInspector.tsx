@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, X } from "lucide-react";
 import { Icon } from "./Icon";
 import { cursorStore } from "../utils/cursorStore";
-import { parseUdlClass, type UdlMember, type UdlMemberKind } from "../utils/udlClass";
+import {
+  parseKeywordList,
+  parseUdlClass,
+  type UdlKeyword,
+  type UdlMember,
+  type UdlMemberKind,
+} from "../utils/udlClass";
+import { hasKeyword, removeKeyword, setKeyword, toggleKeyword, type MemberChanges } from "../utils/udlEdit";
 
 interface ClassInspectorProps {
   /** Current text of the active .cls tab. */
   content: string;
   onReveal: (line: number) => void;
+  /** Rewrites the member's header in the buffer; false when the text no longer matches. */
+  onApplyEdit?: (member: UdlMember, changes: MemberChanges) => boolean;
+  /** When set the tab/root is read-only: editing is disabled and this is the tooltip. */
+  readOnlyReason?: string;
   onClose: () => void;
 }
 
@@ -41,6 +52,134 @@ function typeLabel(member: UdlMember): string {
   return member.typeParams ? `${base}(${member.typeParams})` : base;
 }
 
+const METHOD_KEYWORDS = ["Private", "Final", "SqlProc", "Internal"];
+const COMMON_KEYWORDS: Partial<Record<UdlMemberKind, string[]>> = {
+  Property: ["Required", "Transient", "Calculated", "Private", "ReadOnly", "Final", "Internal"],
+  Relationship: ["Required", "Transient", "Private", "ReadOnly", "Final", "Internal"],
+  Parameter: ["Final", "Internal"],
+  Method: METHOD_KEYWORDS,
+  ClassMethod: METHOD_KEYWORDS,
+  ClientMethod: METHOD_KEYWORDS,
+  Index: ["Unique", "IdKey", "PrimaryKey"],
+};
+const HAS_TYPE_SLOT = new Set<UdlMemberKind>([
+  "Parameter",
+  "Property",
+  "Relationship",
+  "Method",
+  "ClassMethod",
+  "ClientMethod",
+  "Query",
+  "Projection",
+]);
+
+function MemberEditor({
+  member,
+  onApply,
+  onCancel,
+}: {
+  member: UdlMember;
+  onApply: (changes: MemberChanges) => boolean;
+  onCancel: () => void;
+}) {
+  const [type, setType] = useState(member.type ?? "");
+  const [value, setValue] = useState(member.value ?? "");
+  const [keywords, setKeywords] = useState<UdlKeyword[]>(member.keywords);
+  const [adding, setAdding] = useState("");
+  const [error, setError] = useState("");
+  const hasType = HAS_TYPE_SLOT.has(member.kind);
+  const isParameter = member.kind === "Parameter";
+  const common = COMMON_KEYWORDS[member.kind] ?? [];
+
+  const commit = () => {
+    let finalKeywords = keywords;
+    const pending = adding.trim();
+    if (pending) {
+      for (const kw of parseKeywordList(pending)) finalKeywords = setKeyword(finalKeywords, kw.name, kw.value);
+    }
+    const changes: MemberChanges = { keywords: finalKeywords };
+    if (hasType && type.trim() !== (member.type ?? "")) changes.type = type.trim();
+    if (isParameter && value.trim() !== (member.value ?? "")) changes.value = value.trim() || undefined;
+    if (!onApply(changes)) setError("O texto mudou; feche e reabra o editor.");
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") {
+      event.preventDefault();
+      commit();
+    }
+  };
+
+  return (
+    <div className="class-inspector-editor" onKeyDown={onKeyDown}>
+      {hasType && (
+        <label className="class-inspector-field">
+          <span>Tipo</span>
+          <input value={type} onChange={(e) => setType(e.target.value)} autoFocus spellCheck={false} />
+        </label>
+      )}
+      {isParameter && (
+        <label className="class-inspector-field">
+          <span>Valor</span>
+          <input value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} />
+        </label>
+      )}
+      {common.length > 0 && (
+        <div className="class-inspector-toggles">
+          {common.map((name) => (
+            <label key={name} className="class-inspector-toggle">
+              <input
+                type="checkbox"
+                checked={hasKeyword(keywords, name)}
+                onChange={() => setKeywords((prev) => toggleKeyword(prev, name))}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      )}
+      {keywords.length > 0 && (
+        <div className="class-inspector-chips">
+          {keywords.map((keyword) => (
+            <span key={keyword.name} className="class-inspector-chip editable">
+              {keyword.value !== undefined ? `${keyword.name} = ${keyword.value}` : keyword.name}
+              <button
+                type="button"
+                onClick={() => setKeywords((prev) => removeKeyword(prev, keyword.name))}
+                title={`Remover ${keyword.name}`}
+                aria-label={`Remover ${keyword.name}`}
+              >
+                <Icon icon={X} size={10} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <label className="class-inspector-field">
+        <span>Keyword</span>
+        <input
+          value={adding}
+          onChange={(e) => setAdding(e.target.value)}
+          placeholder="Nome ou Nome = valor"
+          spellCheck={false}
+        />
+      </label>
+      {error && <div className="class-inspector-error">{error}</div>}
+      <div className="class-inspector-actions">
+        <button type="button" onClick={commit}>
+          Aplicar
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function KeywordChips({ keywords }: { keywords: { name: string; value?: string }[] }) {
   if (keywords.length === 0) return null;
   return (
@@ -54,7 +193,14 @@ function KeywordChips({ keywords }: { keywords: { name: string; value?: string }
   );
 }
 
-export default function ClassInspector({ content, onReveal, onClose }: ClassInspectorProps) {
+export default function ClassInspector({
+  content,
+  onReveal,
+  onApplyEdit,
+  readOnlyReason,
+  onClose,
+}: ClassInspectorProps) {
+  const [editing, setEditing] = useState<string | null>(null);
   const [debounced, setDebounced] = useState(content);
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -161,21 +307,46 @@ export default function ClassInspector({ content, onReveal, onClose }: ClassInsp
                 group.members.map((member) => {
                   const badge = kindBadge(member.kind);
                   const label = typeLabel(member);
+                  const key = `${member.kind}:${member.startLine}`;
                   return (
-                    <button
-                      type="button"
-                      key={`${member.kind}:${member.startLine}`}
-                      className={`class-inspector-row${member === activeMember ? " active" : ""}`}
-                      onClick={() => onReveal(member.startLine)}
-                      title={member.headerText}
-                    >
-                      <span className="class-inspector-row-main">
-                        <span className="class-inspector-name">{member.name}</span>
-                        {badge && <span className="class-inspector-kind">{badge}</span>}
-                        {label && <span className="class-inspector-type">{label}</span>}
-                      </span>
-                      <KeywordChips keywords={member.keywords} />
-                    </button>
+                    <div key={key} className="class-inspector-item">
+                      <button
+                        type="button"
+                        className={`class-inspector-row${member === activeMember ? " active" : ""}`}
+                        onClick={() => onReveal(member.startLine)}
+                        title={member.headerText}
+                      >
+                        <span className="class-inspector-row-main">
+                          <span className="class-inspector-name">{member.name}</span>
+                          {badge && <span className="class-inspector-kind">{badge}</span>}
+                          {label && <span className="class-inspector-type">{label}</span>}
+                        </span>
+                        <KeywordChips keywords={member.keywords} />
+                      </button>
+                      {onApplyEdit && (
+                        <button
+                          type="button"
+                          className="class-inspector-edit"
+                          disabled={!!readOnlyReason}
+                          onClick={() => setEditing(editing === key ? null : key)}
+                          title={readOnlyReason ? `Somente leitura: ${readOnlyReason}` : "Editar"}
+                          aria-label={`Editar ${member.name}`}
+                        >
+                          <Icon icon={Pencil} size={12} />
+                        </button>
+                      )}
+                      {editing === key && onApplyEdit && !readOnlyReason && (
+                        <MemberEditor
+                          member={member}
+                          onApply={(changes) => {
+                            const ok = onApplyEdit(member, changes);
+                            if (ok) setEditing(null);
+                            return ok;
+                          }}
+                          onCancel={() => setEditing(null)}
+                        />
+                      )}
+                    </div>
                   );
                 })}
             </section>

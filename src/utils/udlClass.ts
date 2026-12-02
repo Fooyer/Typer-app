@@ -117,7 +117,7 @@ const NAME_RE = /^("(?:[^"]|"")*"|[^\s(\[;{]+)/;
 const COL0_CLOSE_RE = /^\}\s*$/;
 const INDENT_CLOSE_RE = /^\s*\}\s*$/;
 
-interface HeaderScan {
+export interface HeaderScan {
   text: string;
   endLine: number; // 0-based
   endCol: number;
@@ -125,7 +125,7 @@ interface HeaderScan {
 }
 
 /** Reads a declaration starting at (line, col) up to its `;` or (if bodied) opening `{`. */
-function scanHeader(lines: string[], startLine: number, startCol: number, bodied: boolean): HeaderScan {
+export function scanHeader(lines: string[], startLine: number, startCol: number, bodied: boolean): HeaderScan {
   let inStr = false;
   let paren = 0;
   let bracket = 0;

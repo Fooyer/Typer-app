@@ -30,6 +30,7 @@ import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
 import ApiTester from "./components/ApiTester";
 import ClassInspector from "./components/ClassInspector";
+import { computeMemberEdit } from "./utils/udlEdit";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
 import ConnectionsPanel, {
   type ConnectionsPanelHandle,
@@ -2667,6 +2668,24 @@ function App() {
               <ClassInspector
                 content={activeTab.content}
                 onReveal={(line) => codeEditorRef.current?.revealLine(activeTab.id, line)}
+                readOnlyReason={
+                  effectiveReadOnly(activeTab, scopeRoots).readOnly
+                    ? (effectiveReadOnly(activeTab, scopeRoots).reason ?? "Documento somente leitura")
+                    : undefined
+                }
+                onApplyEdit={(member, changes) => {
+                  const edit = computeMemberEdit(activeTab.content, member, changes);
+                  if (!edit) return false;
+                  // Goes through the Monaco model (undoable); its change listener marks the tab dirty.
+                  return (
+                    codeEditorRef.current?.replaceLines(
+                      activeTab.id,
+                      edit.startLine,
+                      edit.endLine,
+                      edit.text,
+                    ) ?? false
+                  );
+                }}
                 onClose={() => {
                   setInspectorOpen(false);
                   saveInspectorOpen(false);
