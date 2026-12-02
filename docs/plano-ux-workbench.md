@@ -125,7 +125,7 @@ cada fase.
 
 ## Fase 3: workspaces e ambientes
 
-- [ ] **T3.1 Ambiente da conexão.** `utils/connectionMeta.ts` (testado): `{ environment, color? }`
+- [x] **T3.1 Ambiente da conexão.** `utils/connectionMeta.ts` (testado): `{ environment, color? }`
   por `connectionId`. Campo no formulário; tag colorida na lista de servidores, no chip da barra de
   título e na barra de status. Limpar metadado ao excluir a conexão.
 - [ ] **T3.2 Modelo de workspace.** `utils/workspaces.ts` (testado): CRUD de workspaces e raízes,

@@ -67,22 +67,29 @@ describe("resolveStatusContext", () => {
     expect(resolveStatusContext(null, null)).toBeNull();
   });
   it("uses the panel when the tab has no connection", () => {
-    expect(resolveStatusContext({}, panel)).toEqual({ connectionName: "Dev", namespace: "USER" });
+    expect(resolveStatusContext({}, panel)).toEqual({
+      connectionId: "c1",
+      connectionName: "Dev",
+      namespace: "USER",
+    });
   });
   it("prefers the tab namespace, with the panel name when the connection matches", () => {
     expect(resolveStatusContext({ connectionId: "c1", namespace: "APP" }, panel)).toEqual({
+      connectionId: "c1",
       connectionName: "Dev",
       namespace: "APP",
     });
   });
   it("drops the name when the tab belongs to another connection", () => {
     expect(resolveStatusContext({ connectionId: "c2", namespace: "APP" }, panel)).toEqual({
+      connectionId: "c2",
       connectionName: null,
       namespace: "APP",
     });
   });
   it("works with a tab context and no panel", () => {
     expect(resolveStatusContext({ connectionId: "c2", namespace: "APP" }, null)).toEqual({
+      connectionId: "c2",
       connectionName: null,
       namespace: "APP",
     });

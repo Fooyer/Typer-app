@@ -14,6 +14,7 @@ export interface CompileStatus {
 export type StatusTone = "ok" | "error";
 
 export interface StatusContext {
+  connectionId: string;
   /** null when the name isn't known (tab belongs to a connection other than the sidebar's). */
   connectionName: string | null;
   namespace: string;
@@ -59,10 +60,17 @@ export function resolveStatusContext(
   if (tab?.connectionId && tab.namespace) {
     const sameConnection = panel?.connectionId === tab.connectionId;
     return {
+      connectionId: tab.connectionId,
       connectionName: sameConnection ? panel.connectionName : null,
       namespace: tab.namespace,
     };
   }
-  if (panel) return { connectionName: panel.connectionName, namespace: panel.namespace };
+  if (panel) {
+    return {
+      connectionId: panel.connectionId,
+      connectionName: panel.connectionName,
+      namespace: panel.namespace,
+    };
+  }
   return null;
 }

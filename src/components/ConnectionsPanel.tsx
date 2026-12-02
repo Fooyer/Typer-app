@@ -24,6 +24,17 @@ import ExplorerToolbar from "./ExplorerToolbar";
 import FileExplorer, { type FileExplorerHandle } from "./FileExplorer";
 import ExportClassesModal from "./ExportClassesModal";
 import SidebarSection from "./SidebarSection";
+import { ConnectionEnvTag } from "./EnvTag";
+import {
+  ENVIRONMENTS,
+  environmentColor,
+  environmentLabel,
+  getConnectionMeta,
+  isEnvironment,
+  removeConnectionMeta,
+  setConnectionMeta,
+  type Environment,
+} from "../utils/connectionMeta";
 import SpecsPanel from "./SpecsPanel";
 import type { LogLevel } from "./OutputPanel";
 
@@ -94,6 +105,9 @@ const EMPTY_FORM = {
   username: "_SYSTEM",
   namespace: "USER",
   password: "",
+  environment: "dev" as Environment,
+  /** Custom tag color ("" = use the environment default). Stored in connectionMeta, not the profile. */
+  color: "",
 };
 
 const CLASS_TEMPLATE = (fullName: string) => [
@@ -204,8 +218,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     }
 
     async function saveConnection() {
-      const { password, ...profile } = form;
-      await window.electronAPI.connections.save(profile, password || undefined);
+      const { password, environment, color, ...profile } = form;
+      const saved = await window.electronAPI.connections.save(profile, password || undefined);
+      setConnectionMeta(saved.id, { environment, color: color || undefined });
       setForm(EMPTY_FORM);
       setFormTest(null);
       setFormOpen(false);
@@ -215,6 +230,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
 
     async function performDeleteConnection(id: string) {
       await window.electronAPI.connections.delete(id);
+      removeConnectionMeta(id);
       if (activeId === id) {
         setActiveId(null);
         setAllDocuments([]);
@@ -235,7 +251,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     }
 
     function editConnection(connection: ConnectionProfile) {
-      setForm({ ...connection, pathPrefix: connection.pathPrefix ?? "", password: "" });
+      const meta = getConnectionMeta(connection.id);
+      setForm({
+        ...connection,
+        pathPrefix: connection.pathPrefix ?? "",
+        password: "",
+        environment: meta?.environment ?? "dev",
+        color: meta?.color ?? "",
+      });
       setFormTest(null);
       setFormOpen(true);
     }
@@ -255,6 +278,8 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         name: `${connection.name || connection.host} (cópia)`,
         pathPrefix: connection.pathPrefix ?? "",
         password: "",
+        environment: getConnectionMeta(connection.id)?.environment ?? "dev",
+        color: getConnectionMeta(connection.id)?.color ?? "",
       });
       setFormTest(null);
       setFormOpen(true);
@@ -266,8 +291,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     async function testFormConnection() {
       setFormTest({ state: "testing" });
       try {
-        const { password, ...profile } = form;
+        const { password, environment, color, ...profile } = form;
         const saved = await window.electronAPI.connections.save(profile, password || undefined);
+        setConnectionMeta(saved.id, { environment, color: color || undefined });
         setForm((current) => ({ ...current, id: saved.id, password: "" }));
         await refreshConnections();
         const info = await window.electronAPI.atelier.test(saved.id);
@@ -799,6 +825,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                 >
                   <Icon icon={Server} /> {connection.name || `${connection.host}:${connection.port}`}
                 </span>
+                <ConnectionEnvTag connectionId={connection.id} />
                 <button
                   type="button"
                   onClick={() => testConnection(connection.id)}
@@ -878,6 +905,37 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
                   placeholder="/prefixo (opcional)"
                   onChange={(event) => setForm({ ...form, pathPrefix: event.target.value })}
                 />
+              </label>
+              <label>
+                Ambiente
+                <select
+                  value={form.environment}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (isEnvironment(value)) setForm({ ...form, environment: value });
+                  }}
+                >
+                  {ENVIRONMENTS.map((env) => (
+                    <option key={env} value={env}>
+                      {environmentLabel(env)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Cor da tag (opcional)
+                <span className="env-color-row">
+                  <input
+                    type="color"
+                    value={form.color || environmentColor({ environment: form.environment })}
+                    onChange={(event) => setForm({ ...form, color: event.target.value })}
+                  />
+                  {form.color && (
+                    <button type="button" onClick={() => setForm({ ...form, color: "" })}>
+                      Usar padrão
+                    </button>
+                  )}
+                </span>
               </label>
               <label>
                 Namespace padrão

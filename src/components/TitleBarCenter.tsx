@@ -3,6 +3,8 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Search } from "lucide-react"
 import { Icon } from "./Icon";
 import type { ServerContextInfo } from "./ConnectionsPanel";
 import { nextEnabledIndex } from "../utils/menuNav";
+import { environmentColor, useConnectionMeta } from "../utils/connectionMeta";
+import { EnvTag } from "./EnvTag";
 
 interface TitleBarCenterProps {
   context: ServerContextInfo | null;
@@ -29,6 +31,7 @@ function NamespaceChip({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const items = context.namespaces.map((label) => ({ label }));
+  const meta = useConnectionMeta(context.connectionId);
 
   function openMenu() {
     setFocused(Math.max(0, context.namespaces.indexOf(context.namespace)));
@@ -82,7 +85,8 @@ function NamespaceChip({
         ref={buttonRef}
         type="button"
         className="context-chip"
-        data-env=""
+        data-env={meta?.environment ?? ""}
+        style={meta ? ({ "--env-color": environmentColor(meta) } as React.CSSProperties) : undefined}
         title="Trocar namespace"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -95,6 +99,7 @@ function NamespaceChip({
         }}
       >
         <span className="context-chip-dot" aria-hidden="true" />
+        <EnvTag meta={meta} />
         <span className="context-chip-text">
           {context.connectionName} · {context.namespace}
         </span>

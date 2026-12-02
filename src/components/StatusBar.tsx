@@ -2,6 +2,7 @@ import { AlertCircle, CheckCircle2, Lock } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { cursorStore } from "../utils/cursorStore";
 import { Icon } from "./Icon";
+import { ConnectionEnvTag } from "./EnvTag";
 import type { UpdaterStatus } from "../platform/types";
 import {
   formatCompileStatus,
@@ -44,13 +45,11 @@ function StatusBar({
     <footer className="status-bar">
       <div className="status-bar-group">
         {context && (
-          // data-env ("dev" | "test" | "prod") / --env-color are the environment colour hook (T3.1).
           <span
             className="status-item status-context"
-            data-env=""
             title={`Conexão ${context.connectionName ?? "?"} · namespace ${context.namespace}`}
           >
-            <span className="context-chip-dot" aria-hidden="true" />
+            <ConnectionEnvTag connectionId={context.connectionId} />
             <span className="status-text">
               {context.connectionName ? `${context.connectionName} · ` : ""}
               {context.namespace}

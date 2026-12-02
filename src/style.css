@@ -224,8 +224,7 @@ body {
   min-width: 0;
 }
 
-/* data-env ("dev" | "test" | "prod") is the hook for the environment colour (T3.1);
-   --env-color falls back to a neutral grey until then. */
+/* --env-color is set inline from the connection environment (T3.1); neutral grey without one. */
 .titlebar button.context-chip {
   --env-color: var(--text);
   display: flex;
@@ -4510,4 +4509,22 @@ button.status-update {
 .sidebar-search {
   display: flex;
   flex-direction: column;
+}
+
+/* Environment tag (DEV / TEST / PROD); background and text colors are set inline from connectionMeta
+   so the text always contrasts with a custom color. */
+.env-tag {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.04em;
+}
+
+.env-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
