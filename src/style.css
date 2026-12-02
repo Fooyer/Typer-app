@@ -4892,3 +4892,190 @@ button.status-update {
 .tab.prod-tab {
   box-shadow: inset 0 2px 0 var(--prod-stripe-color);
 }
+
+/* Class inspector (T4.3): fixed panel on the right of the editor area. */
+.editor-area.with-inspector {
+  padding-right: 280px;
+}
+
+.class-inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  color: var(--text-sidebar);
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+  z-index: 2;
+}
+
+.class-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.class-inspector-head > :first-child {
+  flex: 1;
+}
+
+.class-inspector-close {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 3px;
+  display: inline-flex;
+}
+
+.class-inspector-close:hover {
+  background: var(--bg-hover);
+}
+
+.class-inspector-class {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.class-inspector-classname {
+  color: var(--text-h);
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.class-inspector-extends {
+  opacity: 0.8;
+  margin-top: 2px;
+  word-break: break-all;
+}
+
+.class-inspector-filter {
+  margin: 6px 8px;
+  padding: 4px 6px;
+  background: var(--bg-input);
+  color: var(--text-input);
+  border: 1px solid var(--border-input);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.class-inspector-filter::placeholder {
+  color: var(--text-placeholder);
+}
+
+.class-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.class-inspector-group-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 8px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.class-inspector-group-title:hover {
+  background: var(--bg-hover);
+}
+
+.class-inspector-count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--bg-badge);
+  color: var(--text-badge);
+  font-size: 10px;
+  font-weight: normal;
+}
+
+.class-inspector-row {
+  display: block;
+  width: 100%;
+  padding: 3px 8px 3px 20px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.class-inspector-row:hover {
+  background: var(--bg-hover);
+}
+
+.class-inspector-row.active {
+  background: var(--bg-selection);
+}
+
+.class-inspector-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.class-inspector-name {
+  color: var(--text-h);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.class-inspector-kind {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-badge);
+  color: var(--text-badge);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.class-inspector-type {
+  margin-left: auto;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.class-inspector-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.class-inspector-chip {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.class-inspector-empty {
+  padding: 8px;
+  opacity: 0.7;
+}
