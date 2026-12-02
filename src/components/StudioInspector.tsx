@@ -1,28 +1,38 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { Icon } from "./Icon";
-import { parseUdlClass, type UdlKeyword, type UdlMember } from "../utils/udlClass";
+import { parseUdlClass, type UdlMember } from "../utils/udlClass";
 import { computeClassHeaderEdit, computeMemberEdit } from "../utils/udlEdit";
+import { CATEGORIES, applyKeywordEdit, categoryForKind, type KeywordCategory } from "../utils/classKeywords";
 import {
-  CATEGORIES,
-  applyKeywordEdit,
-  categoryForKind,
-  keywordRows,
-  type KeywordCategory,
-  type KeywordRow,
-} from "../utils/classKeywords";
-import { computeStorageEdit, parseStorageMember, type StorageData, type StorageModel } from "../utils/udlStorage";
+  DATA_NODES_ROW,
+  inspectorRows,
+  memberKey,
+  memberSummary,
+  modifiedRowNames,
+  type InspectorRow,
+} from "../utils/inspectorModel";
+import {
+  computeInsertStorage,
+  computeStorageEdit,
+  parseStorageMember,
+  type NewStorageOptions,
+  type StorageModel,
+} from "../utils/udlStorage";
+import StorageDataNodesDialog from "./StorageDataNodesDialog";
+import SqlStorageMapDialog from "./SqlStorageMapDialog";
+import NewStorageWizard from "./NewStorageWizard";
 
 interface StudioInspectorProps {
-  /** Current text of the source .cls tab (re-parsed on every render). */
+  /** Current text of the .cls tab (re-parsed on every render). */
   content: string;
-  /** Replaces lines startLine..endLine of the source buffer; false when it could not be applied. */
+  /** Text as last saved/loaded: values that differ from it are shown as modified. */
+  savedContent: string;
+  /** Replaces lines startLine..endLine of the buffer; false when it could not be applied. */
   onReplaceLines: (startLine: number, endLine: number, text: string) => boolean;
-  /** When set the source document is read-only: editing is disabled and this is the reason. */
+  /** When set the document is read-only: editing is disabled and this is the reason. */
   readOnlyReason?: string;
 }
 
-const STRUCTURES = ["listnode", "subnode", "node", "vector", "empty"];
+type Dialog = "dataNodes" | "sqlMap" | "newStorage" | null;
 
 /** Text input that commits on Enter/blur and reverts on Esc. */
 function CommitInput({
@@ -52,7 +62,6 @@ function CommitInput({
           event.currentTarget.blur();
         } else if (event.key === "Escape") {
           setDraft(value);
-          // Revert first, then leave the field without committing.
           const el = event.currentTarget;
           requestAnimationFrame(() => el.blur());
         }
@@ -67,7 +76,7 @@ function RowEditor({
   onChange,
   onFocus,
 }: {
-  row: KeywordRow;
+  row: InspectorRow;
   disabled: boolean;
   onChange: (value: string) => void;
   onFocus: () => void;
@@ -108,44 +117,46 @@ function RowEditor({
   return <CommitInput value={row.value} disabled={disabled} onFocus={onFocus} onCommit={onChange} />;
 }
 
-const byName = (a: KeywordRow, b: KeywordRow) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-
-function StudioInspector({ content, onReplaceLines, readOnlyReason }: StudioInspectorProps) {
+/** Studio-style Class Inspector docked in the sidebar, bound to one .cls document. */
+function StudioInspector({ content, savedContent, onReplaceLines, readOnlyReason }: StudioInspectorProps) {
   const info = useMemo(() => parseUdlClass(content), [content]);
   const [category, setCategory] = useState<KeywordCategory>("Class");
+  // Item per category; "" is the "(Resumo)" entry. Undefined = use the default.
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [focusedName, setFocusedName] = useState<string | null>(null);
-  const [openData, setOpenData] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<string | null>(null);
 
   const disabled = readOnlyReason !== undefined;
   const members = useMemo(() => info.members.filter((m) => categoryForKind(m.kind) === category), [info, category]);
-  const member: UdlMember | undefined =
-    category === "Class" ? undefined : (members.find((m) => `${m.kind}:${m.name}` === selected[category]) ?? members[0]);
+  const chosen = selected[category] ?? (members.length === 1 ? memberKey(members[0]) : "");
+  const member: UdlMember | undefined = category === "Class" ? undefined : members.find((m) => memberKey(m) === chosen);
+  const showSummary = category !== "Class" && !member && members.length > 0;
 
-  const keywords: UdlKeyword[] = category === "Class" ? info.keywords : (member?.keywords ?? []);
-  const storage = category === "Storage" && member ? parseStorageMember(content, member) : null;
-
-  const rows = useMemo(() => {
-    if (category === "Storage") {
-      if (!storage) return [];
-      // Storage keywords live in the XML body: expose the simple fields as a keyword list.
-      const kws: UdlKeyword[] = Object.entries(storage.fields)
-        .filter(([, v]) => v !== "")
-        .map(([name, value]) => ({ name, value }));
-      return keywordRows("Storage", kws).sort(byName);
-    }
-    return keywordRows(category, keywords).sort(byName);
+  const rows = useMemo(
+    () => (category === "Class" || member ? inspectorRows(content, info, category, member) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, content, member?.name, member?.startLine]);
+    [category, content, member?.name, member?.startLine],
+  );
+  const modified = useMemo(
+    () => (category === "Class" || member ? modifiedRowNames(content, savedContent, category, member ? memberKey(member) : null) : new Set<string>()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [category, content, savedContent, member?.name, member?.startLine],
+  );
   const focused = rows.find((r) => r.name === focusedName) ?? null;
+  const storage = category === "Storage" && member ? parseStorageMember(content, member) : null;
+  const propertyNames = useMemo(
+    () => info.members.filter((m) => m.kind === "Property" || m.kind === "Relationship").map((m) => m.name),
+    [info],
+  );
 
-  function apply(edit: { startLine: number; endLine: number; text: string } | null) {
+  function apply(edit: { startLine: number; endLine: number; text: string } | null): boolean {
     if (!edit || !onReplaceLines(edit.startLine, edit.endLine, edit.text)) {
       setError("Não foi possível aplicar a alteração: o texto da classe mudou. Tente novamente.");
-      return;
+      return false;
     }
     setError(null);
+    return true;
   }
 
   function updateStorage(model: StorageModel) {
@@ -162,65 +173,40 @@ function StudioInspector({ content, onReplaceLines, readOnlyReason }: StudioInsp
       updateStorage({ ...storage, fields: { ...storage.fields, [name]: text } });
       return;
     }
+    const keywords = category === "Class" ? info.keywords : (member?.keywords ?? []);
     const next = applyKeywordEdit(category, keywords, name, value);
     if (category === "Class") apply(computeClassHeaderEdit(content, next));
     else if (member) apply(computeMemberEdit(content, member, { keywords: next }));
   }
 
-  function patchData(index: number, patch: Partial<StorageData>) {
-    if (!storage) return;
-    const data = storage.data.map((d, i) => {
-      if (i !== index) return d;
-      const next: StorageData = { ...d, ...patch };
-      for (const key of ["attribute", "structure", "subscript"] as const) if (!next[key]) delete next[key];
-      return next;
-    });
-    updateStorage({ ...storage, data });
+  function openRowDialog(row: InspectorRow) {
+    if (row.special === "dataNodes") setDialog("dataNodes");
+    else if (row.special === "sqlMap") setDialog("sqlMap");
   }
 
-  function renumber(values: StorageData["values"]): StorageData["values"] {
-    return values.every((v) => /^\d+$/.test(v.name)) ? values.map((v, i) => ({ ...v, name: String(i + 1) })) : values;
-  }
-
-  function addDataNode() {
-    if (!storage) return;
-    let n = storage.data.length + 1;
-    while (storage.data.some((d) => d.name === `Data${n}`)) n++;
-    const name = `Data${n}`;
-    updateStorage({ ...storage, data: [...storage.data, { name, structure: "listnode", values: [] }] });
-    setOpenData((prev) => new Set(prev).add(name));
-  }
-
-  function toggleData(name: string) {
-    setOpenData((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(name)) next.add(name);
-      return next;
-    });
-  }
-
-  function swapValues(d: StorageData, i: number, a: number, b: number) {
-    const values = d.values.map((x) => ({ ...x }));
-    [values[a].value, values[b].value] = [values[b].value, values[a].value];
-    patchData(i, { values });
+  function createStorage(options: NewStorageOptions) {
+    if (apply(computeInsertStorage(content, info.name ?? "", options))) {
+      setSelected((prev) => ({ ...prev, Storage: `Storage:${options.name}` }));
+      setDialog(null);
+    }
   }
 
   const persistent = info.extends.some((e) => /persistent/i.test(e));
+  const noStorage = category === "Storage" && members.length === 0;
 
   return (
     <div className="studio-inspector">
-      <div className="studio-inspector-title">
-        <strong>{info.name ?? "(sem classe)"}</strong>
-        {info.extends.length > 0 && <span className="studio-inspector-extends">Extends {info.extends.join(", ")}</span>}
-        {category === "Storage" && members.length === 0 && (
-          <span className="ui-badge">{persistent ? "Classe sem Storage" : "Classe sem Storage (não persistente)"}</span>
-        )}
+      <div className="ui-panel-header">
+        <span>Inspector</span>
+        <span className="studio-inspector-class" title={info.name ?? undefined}>
+          {info.name ?? "(sem classe)"}
+        </span>
       </div>
-      <div className="ui-toolbar">
+      <div className="studio-inspector-selectors">
         <select
           className="ui-select"
           value={category}
-          aria-label="Categoria"
+          aria-label="Tipo de membro"
           onChange={(event) => {
             setCategory(event.target.value as KeywordCategory);
             setFocusedName(null);
@@ -236,232 +222,165 @@ function StudioInspector({ content, onReplaceLines, readOnlyReason }: StudioInsp
         {category !== "Class" && (
           <select
             className="ui-select"
-            value={member ? `${member.kind}:${member.name}` : ""}
-            aria-label="Membro"
+            value={member ? memberKey(member) : ""}
+            aria-label="Item"
             disabled={members.length === 0}
             onChange={(event) => {
               setSelected((prev) => ({ ...prev, [category]: event.target.value }));
               setFocusedName(null);
             }}
           >
-            {members.length === 0 && <option value="">(nenhum)</option>}
+            <option value="">(Resumo)</option>
             {members.map((m) => (
-              <option key={`${m.kind}:${m.name}`} value={`${m.kind}:${m.name}`}>
+              <option key={memberKey(m)} value={memberKey(m)}>
                 {m.name}
               </option>
             ))}
           </select>
         )}
-        {category !== "Class" && <span className="studio-inspector-count">{members.length} item(ns)</span>}
         {disabled && (
           <span className="ui-badge" title={readOnlyReason}>
-            Somente leitura: {readOnlyReason}
+            Somente leitura
           </span>
         )}
         {error && <span className="studio-inspector-error">{error}</span>}
       </div>
 
       <div className="studio-inspector-body">
-        {category !== "Class" && !member ? (
+        {noStorage ? (
+          <div className="ui-empty">
+            <div>{persistent ? "Classe sem Storage" : "Classe sem Storage (não persistente)"}</div>
+            <button
+              type="button"
+              className="ui-btn studio-inspector-new"
+              disabled={disabled || info.name === null}
+              onClick={() => setDialog("newStorage")}
+            >
+              Novo Storage…
+            </button>
+          </div>
+        ) : category !== "Class" && members.length === 0 ? (
           <div className="ui-empty">Esta classe não tem membros de {category}.</div>
-        ) : (
+        ) : showSummary ? (
           <table className="ui-table studio-inspector-grid">
             <thead>
               <tr>
-                <th style={{ width: "34%" }}>Keyword</th>
-                <th>Valor</th>
+                <th>Nome</th>
+                <th>Tipo</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {memberSummary(info, category).map((item) => (
                 <tr
-                  key={row.name}
-                  className={focusedName === row.name ? "studio-inspector-row-focused" : undefined}
-                  onClick={() => setFocusedName(row.name)}
+                  key={item.key}
+                  title="Clique duas vezes para selecionar"
+                  onDoubleClick={() => setSelected((prev) => ({ ...prev, [category]: item.key }))}
                 >
-                  <td className={row.present ? "studio-inspector-set" : undefined}>
-                    {row.name}
-                    {!row.known && <span className="studio-inspector-unknown"> *</span>}
-                  </td>
-                  <td className={row.present ? "studio-inspector-set" : undefined}>
-                    <RowEditor
-                      key={`${row.name}=${row.value}`}
-                      row={row}
-                      disabled={disabled}
-                      onFocus={() => setFocusedName(row.name)}
-                      onChange={(value) => editKeyword(row.name, value)}
-                    />
-                  </td>
+                  <td>{item.name}</td>
+                  <td>{item.type}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-
-        {category === "Storage" && storage && (
-          <div className="studio-inspector-data">
-            <div className="ui-panel-header">
-              <span>Data</span>
-              <button type="button" className="ui-btn" disabled={disabled} onClick={addDataNode}>
-                <Icon icon={Plus} size={14} /> Adicionar nó Data
-              </button>
-            </div>
-            {storage.data.length === 0 && <div className="ui-empty">Nenhum nó Data.</div>}
-            {storage.data.map((d, i) => {
-              const open = openData.has(d.name);
-              return (
-                <div className="studio-inspector-node" key={`${i}:${d.name}`}>
-                  <div className="studio-inspector-node-head">
-                    <button
-                      type="button"
-                      className="ui-btn-icon"
-                      onClick={() => toggleData(d.name)}
-                      aria-label={open ? "Recolher" : "Expandir"}
-                    >
-                      <Icon icon={open ? ChevronDown : ChevronRight} size={14} />
-                    </button>
-                    <span className="studio-inspector-node-name">{d.name}</span>
-                    <span className="studio-inspector-count">{d.values.length} valor(es)</span>
-                    <button
-                      type="button"
-                      className="ui-btn-icon"
-                      disabled={disabled}
-                      title="Remover nó Data"
-                      aria-label="Remover nó Data"
-                      onClick={() => updateStorage({ ...storage, data: storage.data.filter((_, k) => k !== i) })}
-                    >
-                      <Icon icon={Trash2} size={14} />
-                    </button>
-                  </div>
-                  {open && (
-                    <div className="studio-inspector-node-body">
-                      <label>
-                        Nome
-                        <CommitInput
-                          value={d.name}
+        ) : (
+          <table className="ui-table studio-inspector-grid">
+            <thead>
+              <tr>
+                <th style={{ width: "42%" }}>Keyword</th>
+                <th>Valor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const isModified = modified.has(row.name);
+                const cls = `${row.present ? "studio-inspector-set" : ""}${isModified ? " studio-inspector-modified" : ""}`.trim();
+                return (
+                  <tr
+                    key={row.name}
+                    className={focusedName === row.name ? "studio-inspector-row-focused" : undefined}
+                    onClick={() => setFocusedName(row.name)}
+                    onDoubleClick={() => row.special && openRowDialog(row)}
+                  >
+                    <td className={cls || undefined}>
+                      {row.name}
+                      {!row.known && <span className="studio-inspector-unknown"> *</span>}
+                    </td>
+                    <td className={cls || undefined}>
+                      {row.special ? (
+                        <div className="studio-inspector-cell">
+                          <span className="studio-inspector-summary">{row.value}</span>
+                          <button
+                            type="button"
+                            className="ui-btn studio-inspector-edit"
+                            title={row.name === DATA_NODES_ROW ? "Editar Data Nodes" : "Editar SQL Storage Map"}
+                            aria-label={`Editar ${row.name}`}
+                            onClick={() => openRowDialog(row)}
+                          >
+                            …
+                          </button>
+                        </div>
+                      ) : (
+                        <RowEditor
+                          key={`${row.name}=${row.value}`}
+                          row={row}
                           disabled={disabled}
-                          onCommit={(v) => v.trim() && patchData(i, { name: v.trim() })}
+                          onFocus={() => setFocusedName(row.name)}
+                          onChange={(value) => editKeyword(row.name, value)}
                         />
-                      </label>
-                      <label>
-                        Attribute
-                        <CommitInput
-                          value={d.attribute ?? ""}
-                          disabled={disabled}
-                          onCommit={(v) => patchData(i, { attribute: v.trim() })}
-                        />
-                      </label>
-                      <label>
-                        Structure
-                        <select
-                          className="ui-select studio-inspector-input"
-                          value={d.structure ?? ""}
-                          disabled={disabled}
-                          onChange={(event) => patchData(i, { structure: event.target.value })}
-                        >
-                          <option value=""></option>
-                          {STRUCTURES.map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                          {d.structure && !STRUCTURES.includes(d.structure) && <option>{d.structure}</option>}
-                        </select>
-                      </label>
-                      <label>
-                        Subscript
-                        <CommitInput
-                          value={d.subscript ?? ""}
-                          disabled={disabled}
-                          onCommit={(v) => patchData(i, { subscript: v.trim() })}
-                        />
-                      </label>
-                      <table className="ui-table">
-                        <thead>
-                          <tr>
-                            <th style={{ width: 60 }}>Nº</th>
-                            <th>Valor</th>
-                            <th style={{ width: 90 }}></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {d.values.map((v, k) => (
-                            <tr key={`${k}:${v.name}`}>
-                              <td>{v.name}</td>
-                              <td>
-                                <CommitInput
-                                  value={v.value}
-                                  disabled={disabled}
-                                  onCommit={(text) =>
-                                    patchData(i, { values: d.values.map((x, j) => (j === k ? { ...x, value: text } : x)) })
-                                  }
-                                />
-                              </td>
-                              <td className="studio-inspector-actions">
-                                <button
-                                  type="button"
-                                  className="ui-btn-icon"
-                                  aria-label="Mover para cima"
-                                  disabled={disabled || k === 0}
-                                  onClick={() => swapValues(d, i, k - 1, k)}
-                                >
-                                  <Icon icon={ArrowUp} size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ui-btn-icon"
-                                  aria-label="Mover para baixo"
-                                  disabled={disabled || k === d.values.length - 1}
-                                  onClick={() => swapValues(d, i, k, k + 1)}
-                                >
-                                  <Icon icon={ArrowDown} size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ui-btn-icon"
-                                  aria-label="Remover valor"
-                                  disabled={disabled}
-                                  onClick={() => patchData(i, { values: renumber(d.values.filter((_, j) => j !== k)) })}
-                                >
-                                  <Icon icon={Trash2} size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      <button
-                        type="button"
-                        className="ui-btn"
-                        disabled={disabled}
-                        onClick={() => patchData(i, { values: [...d.values, { name: String(d.values.length + 1), value: "" }] })}
-                      >
-                        <Icon icon={Plus} size={14} /> Adicionar valor
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
 
       <div className="studio-inspector-desc">
-        <div className="ui-panel-header">
-          <span>Descrição</span>
-        </div>
-        <div className="studio-inspector-desc-text">
-          {focused ? (
-            <>
-              <strong>{focused.name}</strong>
-              {" — "}
-              {focused.description}
-              {focused.default ? ` Padrão: ${focused.default}.` : ""}
-            </>
-          ) : (
-            "Selecione uma keyword para ver a descrição."
-          )}
-        </div>
+        {focused ? (
+          <>
+            <strong>{focused.name}</strong>
+            {" — "}
+            {focused.description}
+            {focused.default ? ` Padrão: ${focused.default}.` : ""}
+          </>
+        ) : (
+          "Selecione uma keyword para ver a descrição."
+        )}
       </div>
+
+      {dialog === "dataNodes" && storage && (
+        <StorageDataNodesDialog
+          model={storage}
+          propertyNames={propertyNames}
+          readOnly={disabled}
+          onCancel={() => setDialog(null)}
+          onOk={(next) => {
+            setDialog(null);
+            updateStorage(next);
+          }}
+        />
+      )}
+      {dialog === "sqlMap" && storage && (
+        <SqlStorageMapDialog
+          model={storage}
+          readOnly={disabled}
+          onCancel={() => setDialog(null)}
+          onOk={(next) => {
+            setDialog(null);
+            updateStorage(next);
+          }}
+        />
+      )}
+      {dialog === "newStorage" && (
+        <NewStorageWizard
+          className={info.name ?? ""}
+          existingNames={members.map((m) => m.name)}
+          onCancel={() => setDialog(null)}
+          onFinish={createStorage}
+        />
+      )}
     </div>
   );
 }

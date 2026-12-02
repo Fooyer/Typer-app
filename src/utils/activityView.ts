@@ -1,6 +1,6 @@
 // Activity bar views (the sidebar content) and the VS Code-like click rule. Pure, so it is testable
 // without a DOM; App.tsx owns the state and the persistence goes through session.ts.
-export const ACTIVITY_VIEWS = ["explorer", "search", "servers", "specs"] as const;
+export const ACTIVITY_VIEWS = ["explorer", "search", "servers", "specs", "inspector"] as const;
 export type ActivityView = (typeof ACTIVITY_VIEWS)[number];
 export const DEFAULT_ACTIVITY_VIEW: ActivityView = "explorer";
 

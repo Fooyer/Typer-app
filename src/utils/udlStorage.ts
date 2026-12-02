@@ -302,3 +302,149 @@ export function computeStorageEdit(text: string, member: UdlMember, model: Stora
   }
   return { startLine: member.bodyStartLine + 1, endLine: member.endLine - 1, text: body };
 }
+
+// --- raw block helpers (SQL Storage Map dialog) ---
+
+/** Returns null when `xml` is a single well-formed-looking element (comments allowed), else a message. */
+export function validateXmlBlock(xml: string): string | null {
+  const src = xml.trim();
+  if (!src) return "O bloco está vazio.";
+  const stack: string[] = [];
+  let roots = 0;
+  let pos = 0;
+  while (pos < src.length) {
+    if (src.startsWith("<!--", pos)) {
+      const end = src.indexOf("-->", pos);
+      if (end === -1) return "Comentário XML não fechado.";
+      pos = end + 3;
+      continue;
+    }
+    if (src[pos] === "<") {
+      const close = /^<\/\s*([\w.:-]+)\s*>/.exec(src.slice(pos));
+      if (close) {
+        const top = stack.pop();
+        if (top !== close[1]) return `Tag de fechamento </${close[1]}> inesperada${top ? ` (esperado </${top}>)` : ""}.`;
+        pos += close[0].length;
+        continue;
+      }
+      OPEN_TAG.lastIndex = pos;
+      const m = OPEN_TAG.exec(src);
+      if (!m) return "Tag XML malformada.";
+      if (stack.length === 0) {
+        roots++;
+        if (roots > 1) return "Use um único elemento raiz por bloco.";
+      }
+      if (m[3] !== "/") stack.push(m[1]);
+      pos += m[0].length;
+      continue;
+    }
+    if (stack.length === 0 && src[pos].trim() !== "") return "Texto fora do elemento raiz.";
+    pos++;
+  }
+  if (stack.length > 0) return `Tag <${stack[stack.length - 1]}> não fechada.`;
+  return roots === 0 ? "Nenhum elemento encontrado." : null;
+}
+
+/**
+ * Replaces (string) or removes (null) raw blocks by index and appends new ones, keeping the order
+ * of everything else. Returns a new model.
+ */
+export function replaceRawBlocks(
+  model: StorageModel,
+  edits: Map<number, string | null>,
+  append: string[] = [],
+): StorageModel {
+  const mapping = new Map<number, number>();
+  const raw: string[] = [];
+  model.raw.forEach((xml, i) => {
+    const edit = edits.get(i);
+    if (edit === null) return;
+    mapping.set(i, raw.length);
+    raw.push(edit === undefined ? xml : edit);
+  });
+  const added = append.map((xml) => {
+    raw.push(xml);
+    return raw.length - 1;
+  });
+  const order = model.order
+    ?.map((t) => {
+      if (!t.startsWith("r:")) return t;
+      const next = mapping.get(Number(t.slice(2)));
+      return next === undefined ? null : `r:${next}`;
+    })
+    .filter((t): t is string => t !== null);
+  if (order) for (const i of added) order.push(`r:${i}`);
+  return { ...model, raw, ...(order ? { order } : {}) };
+}
+
+// --- storage creation (New Storage wizard) ---
+
+export interface StorageLocations {
+  dataLocation: string;
+  indexLocation: string;
+  idLocation: string;
+}
+
+export function defaultStorageLocations(className: string): StorageLocations {
+  return {
+    dataLocation: `^${className}D`,
+    indexLocation: `^${className}I`,
+    idLocation: `^${className}D`,
+  };
+}
+
+/** Null when `name` is a valid, unused storage name; otherwise the message to show. */
+export function validateStorageName(name: string, existing: string[]): string | null {
+  const n = name.trim();
+  if (!n) return "O nome do Storage é obrigatório.";
+  if (!/^[A-Za-z%][A-Za-z0-9_]*$/.test(n)) return "Nome inválido: use letras, números e _, começando por letra.";
+  if (existing.some((e) => e.toLowerCase() === n.toLowerCase())) return "Já existe um Storage com esse nome.";
+  return null;
+}
+
+export interface NewStorageOptions {
+  name: string;
+  kind: "persistent" | "sql" | "custom";
+  customClass?: string;
+  description?: string;
+  dataLocation?: string;
+  indexLocation?: string;
+  idLocation?: string;
+}
+
+/**
+ * Edit that inserts a new `Storage` member just before the class's closing `}` (the last line that
+ * is exactly `}`). Null when the class has no such line.
+ */
+export function computeInsertStorage(text: string, className: string, opts: NewStorageOptions): StorageEdit | null {
+  const lines = splitLines(text);
+  let closing = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^\}\s*$/.test(lines[i])) {
+      closing = i;
+      break;
+    }
+  }
+  if (closing <= 0) return null;
+  const defaults = defaultStorageLocations(className);
+  const shortName = className.slice(className.lastIndexOf(".") + 1);
+  const fields: Record<string, string> = {};
+  if (opts.kind === "persistent") {
+    fields.DataLocation = opts.dataLocation?.trim() || defaults.dataLocation;
+    fields.DefaultData = `${shortName}DefaultData`;
+    fields.IdLocation = opts.idLocation?.trim() || defaults.idLocation;
+    fields.IndexLocation = opts.indexLocation?.trim() || defaults.indexLocation;
+    fields.StreamLocation = `^${className}S`;
+    fields.Type = "%Storage.Persistent";
+  } else if (opts.kind === "sql") {
+    fields.Type = "%Storage.SQL";
+  } else {
+    fields.Type = opts.customClass?.trim() || "%Storage.Persistent";
+  }
+  const body = serializeStorageBody({ fields, data: [], raw: [] });
+  const out: string[] = [];
+  if (closing > 0 && lines[closing - 1].trim() !== "") out.push("");
+  for (const d of (opts.description ?? "").split(/\r?\n/)) if (d.trim()) out.push(`/// ${d.trim()}`);
+  out.push(`Storage ${opts.name.trim()}`, "{", body, "}", "", "}");
+  return { startLine: closing + 1, endLine: closing + 1, text: out.join("\n") };
+}

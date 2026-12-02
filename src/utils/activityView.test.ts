@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY_VIEWS, DEFAULT_ACTIVITY_VIEW, isActivityView, nextSidebarState } from "./activityView";
 
 describe("isActivityView", () => {
-  it("accepts the four views", () => {
-    for (const view of ["explorer", "search", "servers", "specs"]) expect(isActivityView(view)).toBe(true);
-    expect(ACTIVITY_VIEWS).toHaveLength(4);
+  it("accepts the five views", () => {
+    for (const view of ["explorer", "search", "servers", "specs", "inspector"]) expect(isActivityView(view)).toBe(true);
+    expect(ACTIVITY_VIEWS).toHaveLength(5);
   });
 
   it("rejects anything else", () => {
