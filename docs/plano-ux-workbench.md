@@ -211,6 +211,31 @@ cada fase.
   devolve host/porta/nome; tela de pré-visualização para escolher quais criar.
   **Risco:** não compila localmente; precisa de Build Tools do VS instalados ou de um build de CI.
 
+## Fase 5: acabamento visual e Inspector do Studio
+
+O "design system" é a linguagem visual do próprio app (tokens de `:root` em `style.css`, estilo
+VS Code): superfícies chapadas, raio de 4px, cabeçalhos de 11px em caixa alta como
+`.sidebar-section-header`/`.output-panel-header`, botões `--bg-button`, entradas `--bg-input`.
+
+- [ ] **T5.1 SQL e Agente no padrão visual.** Extrair primitivos compartilhados (`.ui-toolbar`,
+  `.ui-btn`, `.ui-btn-primary`, `.ui-select`, `.ui-input`, `.ui-table`, `.ui-panel-header`) a partir
+  do que o resto do app já usa, e reescrever o visual do `SqlRunner` e do `AgentPanel` com eles:
+  sem cores fixas fora dos tokens, sem cartões arredondados de 6–12px, densidade do workbench.
+  Mesma funcionalidade e mesmos textos. Funciona nos temas claro e escuro.
+- [ ] **T5.2 Agente à direita.** Configuração "Posição do agente: aba do editor | painel à direita"
+  (em Configurações, persistida em `localStorage` num `utils/agentDockPreference.ts` testado). No
+  modo painel, abrir o agente mostra uma coluna redimensionável à direita da área do editor (largura
+  persistida), para a raiz da aba ativa, com botão de fechar; abas de agente já abertas continuam.
+- [ ] **T5.3 Inspector estilo Studio em aba.** Nova aba `inspector` ligada a uma aba `.cls`
+  ("Inspector: Classe"), igual à janela Inspector do Studio: combo de categoria (Class, ForeignKey,
+  Index, Method, Parameter, Projection, Property, Query, Trigger, Storage, XData), lista de membros
+  e grade Keyword | Valor com todas as keywords conhecidas da categoria (booleanos em True/False,
+  enumerados em lista, texto livre), descrição da keyword embaixo. Storage: keywords do `<Storage>`
+  (Type, DataLocation, IdLocation, IndexLocation, StreamLocation, DefaultData, SqlRowIdName,
+  ExtentSize, ...) e editor dos nós `<Data>` (nome, Attribute, Structure, Subscript, lista de
+  `<Value name="n">`). Editar reescreve o buffer da aba `.cls` (undo, fica suja até salvar) e
+  respeita somente leitura. Parser/gerador do XML de Storage em `utils/udlStorage.ts` (testado).
+
 ## Riscos
 
 - `App.tsx` (1.8k linhas) e `ConnectionsPanel.tsx` (943) concentram estado; T2.1 e T3.3 são as
