@@ -15,7 +15,7 @@ export const MAX_SESSION_TABS = 50;
 export type SessionTab =
   | { kind: "code"; connectionId: string; namespace: string; docName: string }
   | { kind: "spec"; path: string }
-  | { kind: "sql"; query: string };
+  | { kind: "sql"; query: string; connectionId?: string; namespace?: string };
 
 export interface SessionState {
   version: typeof SESSION_VERSION;
@@ -77,7 +77,11 @@ function parseTab(raw: unknown): SessionTab | null {
     return isNonEmptyString(tab.path) ? { kind: "spec", path: tab.path } : null;
   }
   if (tab.kind === "sql") {
-    return typeof tab.query === "string" ? { kind: "sql", query: tab.query } : null;
+    if (typeof tab.query !== "string") return null;
+    // Root is optional: sessions saved before T3.5c have none.
+    return isNonEmptyString(tab.connectionId) && isNonEmptyString(tab.namespace)
+      ? { kind: "sql", query: tab.query, connectionId: tab.connectionId, namespace: tab.namespace }
+      : { kind: "sql", query: tab.query };
   }
   return null;
 }

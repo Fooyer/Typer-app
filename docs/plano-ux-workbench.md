@@ -163,7 +163,7 @@ cada fase.
     da T3.6), Remover do workspace.
 - [x] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,
   renomear, excluir e adicionar raiz (conexão + namespace, lista de namespaces vinda do servidor).
-- [ ] **T3.5 Abas e escopo.** Abas mostram a cor da raiz; título desambiguado quando o mesmo
+- [x] **T3.5 Abas e escopo.** Abas mostram a cor da raiz; título desambiguado quando o mesmo
   documento está aberto em duas raízes (`User.Foo.cls — DEV`). Quick Open e Busca ganham seletor
   de escopo (raiz atual / todas / uma raiz). SQL, API Tester e Agente usam a raiz da aba ativa ou
   pedem para escolher.
@@ -178,7 +178,7 @@ cada fase.
   - [x] **T3.5b Escopo no Quick Open e na Busca.** Seletor "Raiz atual / Todas as raízes / <raiz>".
     Quick Open lista classes por raiz (índice de classes por fonte) e abre na raiz escolhida; a
     Busca roda em cada raiz do escopo e agrupa resultados por raiz; abrir resultado usa a raiz dele.
-  - [ ] **T3.5c SQL, API Tester e Agente.** Usam a raiz da aba ativa; sem raiz na aba ativa e com
+  - [x] **T3.5c SQL, API Tester e Agente.** Usam a raiz da aba ativa; sem raiz na aba ativa e com
     mais de uma raiz no workspace, um seletor rápido pergunta qual. A aba SQL abre com a conexão e o
     namespace da raiz já escolhidos.
 - [ ] **T3.6 Segurança em produção.** Em raiz de conexão `prod`: faixa colorida na barra de

@@ -10,6 +10,11 @@ interface SqlRunnerProps {
   initialSql?: string;
   /** Called whenever the query text changes, so the owner can persist it. */
   onSqlChange?: (sql: string) => void;
+  /** Root to preselect (validated against the loaded connections/namespaces). */
+  initialConnectionId?: string;
+  initialNamespace?: string;
+  /** Called when a connection + namespace pair is selected, so the owner can keep it on the tab. */
+  onRootChange?: (connectionId: string, namespace: string) => void;
 }
 
 const DEFAULT_SQL = "SELECT TOP 10 * FROM %Dictionary.ClassDefinition";
@@ -19,7 +24,14 @@ type SortDirection = "asc" | "desc";
 /** SQL tab: pick a connection+namespace, type a query (Ctrl+Enter runs it) and browse the result
  *  grid. Columns are click-to-sort as a small usability net for result sets with many rows, and the
  *  status bar reports row/column counts and how long the query took. */
-function SqlRunner({ onLog, initialSql, onSqlChange }: SqlRunnerProps) {
+function SqlRunner({
+  onLog,
+  initialSql,
+  onSqlChange,
+  initialConnectionId,
+  initialNamespace,
+  onRootChange,
+}: SqlRunnerProps) {
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [connectionId, setConnectionId] = useState("");
   const [namespaces, setNamespaces] = useState<string[]>([]);
@@ -41,11 +53,24 @@ function SqlRunner({ onLog, initialSql, onSqlChange }: SqlRunnerProps) {
 
   useEffect(() => {
     if (!hasElectronAPI) return;
-    window.electronAPI.connections.list().then(setConnections);
+    window.electronAPI.connections.list().then((list) => {
+      setConnections(list);
+      if (initialConnectionId && list.some((connection) => connection.id === initialConnectionId))
+        void selectConnection(initialConnectionId, initialNamespace, list);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function selectConnection(id: string) {
+  useEffect(() => {
+    if (connectionId && namespace) onRootChange?.(connectionId, namespace);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectionId, namespace]);
+
+  async function selectConnection(
+    id: string,
+    preferredNamespace?: string,
+    list: ConnectionProfile[] = connections,
+  ) {
     setConnectionId(id);
     setNamespaces([]);
     setNamespace("");
@@ -53,9 +78,13 @@ function SqlRunner({ onLog, initialSql, onSqlChange }: SqlRunnerProps) {
     try {
       const available = await window.electronAPI.atelier.listNamespaces(id);
       setNamespaces(available);
-      const profile = connections.find((connection) => connection.id === id);
+      const profile = list.find((connection) => connection.id === id);
       setNamespace(
-        profile && available.includes(profile.namespace) ? profile.namespace : (available[0] ?? ""),
+        preferredNamespace && available.includes(preferredNamespace)
+          ? preferredNamespace
+          : profile && available.includes(profile.namespace)
+            ? profile.namespace
+            : (available[0] ?? ""),
       );
     } catch (listError) {
       onLog(`Erro ao listar namespaces: ${(listError as Error).message}`, "error");

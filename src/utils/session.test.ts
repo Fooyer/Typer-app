@@ -120,6 +120,25 @@ describe("serializeSession / parseSession", () => {
     expect(parsed.activeIndex).toBe(0);
   });
 
+  it("keeps the root of a sql tab and still loads old sql tabs without one", () => {
+    const parsed = parseSession(
+      JSON.stringify({
+        ...sample,
+        tabs: [
+          { kind: "sql", query: "A", connectionId: "c1", namespace: "USER" },
+          { kind: "sql", query: "B", connectionId: "c1" },
+          { kind: "sql", query: "C" },
+        ],
+        activeIndex: 0,
+      }),
+    );
+    expect(parsed.tabs).toEqual([
+      { kind: "sql", query: "A", connectionId: "c1", namespace: "USER" },
+      { kind: "sql", query: "B" },
+      { kind: "sql", query: "C" },
+    ]);
+  });
+
   it("nulls an activeIndex that is out of range", () => {
     expect(parseSession(JSON.stringify({ ...sample, activeIndex: 3 })).activeIndex).toBeNull();
     expect(parseSession(JSON.stringify({ ...sample, activeIndex: -1 })).activeIndex).toBeNull();

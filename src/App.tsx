@@ -40,6 +40,8 @@ import SearchPanel from "./components/SearchPanel";
 import { nextSidebarState, type ActivityView } from "./utils/activityView";
 import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
+import RootPickerModal from "./components/RootPickerModal";
+import { decideTargetRoot } from "./utils/targetRoot";
 import type { SearchMatch } from "./components/SearchPanel";
 import {
   SEARCH_SCOPE_KEY,
@@ -49,6 +51,7 @@ import {
   rootLabelFor,
   saveStoredScope,
   scopeOptions as buildScopeOptions,
+  type ScopeRoot,
   type ScopeValue,
 } from "./utils/searchScope";
 import SettingsModal from "./components/SettingsModal";
@@ -185,6 +188,8 @@ function App() {
   const [studioMenus, setStudioMenus] = useState<StudioMenu[]>([]);
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [rootPicker, setRootPicker] = useState<{ roots: ScopeRoot[]; purpose?: string } | null>(null);
+  const rootPickerResolve = useRef<((root: ScopeRoot | null) => void) | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState("");
   const [serverContext, setServerContext] = useState<ServerContextInfo | null>(null);
@@ -372,7 +377,15 @@ function App() {
             const id = `sql-${nextTabId.current++}`;
             return {
               index,
-              tab: { id, kind: "sql", title: "Consulta SQL", content: entry.query, savedContent: entry.query },
+              tab: {
+                id,
+                kind: "sql",
+                title: "Consulta SQL",
+                content: entry.query,
+                savedContent: entry.query,
+                connectionId: entry.connectionId,
+                namespace: entry.namespace,
+              },
             };
           }
           if (entry.kind === "spec") {
@@ -1257,8 +1270,50 @@ function App() {
     }
   }
 
-  function openSqlTab() {
-    const existing = tabs.find((tab) => tab.kind === "sql");
+  /** Root for SQL/Agent actions: the active tab's, the only workspace root, or the one the user picks
+   * in the quick picker. Resolves to null when there is no root at all and to undefined when the
+   * user cancels the picker (Esc). */
+  async function pickTargetRoot(
+    purpose?: string,
+  ): Promise<{ connectionId: string; namespace: string } | null | undefined> {
+    const decision = decideTargetRoot(activeTab, scopeRoots);
+    if (decision.kind === "use") return decision;
+    if (decision.kind === "none") return null;
+    return new Promise((resolve) => {
+      rootPickerResolve.current = (root) =>
+        resolve(root ? { connectionId: root.connectionId, namespace: root.namespace } : undefined);
+      setRootPicker({ roots: decision.roots, purpose });
+    });
+  }
+
+  function settleRootPicker(root: ScopeRoot | null) {
+    rootPickerResolve.current?.(root);
+    rootPickerResolve.current = null;
+    setRootPicker(null);
+  }
+
+  async function openSqlFromCommand() {
+    const root = await pickTargetRoot("a consulta SQL");
+    if (root === undefined) return;
+    openSqlTab(root ?? undefined);
+  }
+
+  async function openAgentFromCommand() {
+    const root = await pickTargetRoot("o agente");
+    if (root === undefined) return;
+    if (!root) {
+      appendLog("Nenhuma raiz no workspace ativo para abrir o agente.", "warn");
+      return;
+    }
+    openAgentTab(root.connectionId, root.namespace);
+  }
+
+  function openSqlTab(root?: { connectionId: string; namespace: string }) {
+    const existing = tabs.find(
+      (tab) =>
+        tab.kind === "sql" &&
+        (!root || (tab.connectionId === root.connectionId && tab.namespace === root.namespace)),
+    );
     if (existing) {
       setActiveTabId(existing.id);
       return;
@@ -1266,7 +1321,15 @@ function App() {
     const id = `sql-${nextTabId.current++}`;
     setTabs((prev) => [
       ...prev,
-      { id, kind: "sql", title: "Consulta SQL", content: "", savedContent: "" },
+      {
+        id,
+        kind: "sql",
+        title: "Consulta SQL",
+        content: "",
+        savedContent: "",
+        connectionId: root?.connectionId,
+        namespace: root?.namespace,
+      },
     ]);
     setActiveTabId(id);
   }
@@ -1584,7 +1647,11 @@ function App() {
       if (tab.kind === "code" && tab.connectionId && tab.namespace && tab.docName)
         descriptor = { kind: "code", connectionId: tab.connectionId, namespace: tab.namespace, docName: tab.docName };
       else if (tab.kind === "spec" && tab.specPath) descriptor = { kind: "spec", path: tab.specPath };
-      else if (tab.kind === "sql") descriptor = { kind: "sql", query: tab.content };
+      else if (tab.kind === "sql")
+        descriptor =
+          tab.connectionId && tab.namespace
+            ? { kind: "sql", query: tab.content, connectionId: tab.connectionId, namespace: tab.namespace }
+            : { kind: "sql", query: tab.content };
       // welcome, api and agent tabs are not persisted.
       if (!descriptor) continue;
       if (tab.id === activeTabId) activeIndex = descriptors.length;
@@ -1909,7 +1976,7 @@ function App() {
       hidden: true,
       run: openPalette,
     },
-    { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: openSqlTab },
+    { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: () => void openSqlFromCommand() },
     {
       id: "view.settings",
       title: "Configurações…",
@@ -1973,11 +2040,8 @@ function App() {
           ? `Abrir agente: ${activeTab.namespace}…`
           : "Abrir agente…",
       category: "Agente",
-      when: () => !!activeTab?.connectionId && !!activeTab?.namespace,
-      run: () => {
-        if (activeTab?.connectionId && activeTab?.namespace)
-          openAgentTab(activeTab.connectionId, activeTab.namespace);
-      },
+      when: () => (!!activeTab?.connectionId && !!activeTab?.namespace) || scopeRoots.length > 0,
+      run: () => void openAgentFromCommand(),
     },
     {
       id: "tabs.close",
@@ -2341,7 +2405,7 @@ function App() {
               <button
                 type="button"
                 className="tab-new"
-                onClick={openSqlTab}
+                onClick={() => void openSqlFromCommand()}
                 title="Nova consulta SQL"
                 aria-label="Nova consulta SQL"
               >
@@ -2379,7 +2443,7 @@ function App() {
             {activeTab?.kind === "welcome" && (
               <div className="editor-surface">
                 <WelcomePanel
-                  onNewSql={openSqlTab}
+                  onNewSql={() => void openSqlFromCommand()}
                   onOpenClass={() => setQuickOpenOpen(true)}
                   onFindInFiles={openFindInFiles}
                   onImportTheme={() => fileInputRef.current?.click()}
@@ -2398,6 +2462,17 @@ function App() {
                 >
                   <SqlRunner
                     onLog={appendLog}
+                    initialConnectionId={tab.connectionId}
+                    initialNamespace={tab.namespace}
+                    onRootChange={(connectionId, namespace) =>
+                      setTabs((prev) =>
+                        prev.map((t) =>
+                          t.id === tab.id && (t.connectionId !== connectionId || t.namespace !== namespace)
+                            ? { ...t, connectionId, namespace }
+                            : t,
+                        ),
+                      )
+                    }
                     initialSql={tab.content || undefined}
                     onSqlChange={(sql) =>
                       setTabs((prev) =>
@@ -2632,6 +2707,16 @@ function App() {
           commands={commands}
           initialQuery={paletteInitialQuery}
           onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {rootPicker && (
+        <RootPickerModal
+          roots={rootPicker.roots}
+          labelOf={scopeLabelOf}
+          purpose={rootPicker.purpose}
+          onPick={settleRootPicker}
+          onCancel={() => settleRootPicker(null)}
         />
       )}
 
