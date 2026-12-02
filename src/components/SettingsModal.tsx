@@ -9,6 +9,11 @@ import {
   loadAiPreference,
   saveAiPreference,
 } from "../utils/aiPreference";
+import {
+  loadAgentPosition,
+  saveAgentPosition,
+  type AgentPosition,
+} from "../utils/agentDockPreference";
 import AppLogo from "./AppLogo";
 
 const RELEASES_URL = "https://github.com/Fooyer/Typer-app/releases";
@@ -101,6 +106,7 @@ function SettingsModal({
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   // True only while the opencode CLI call behind modelOptions is in flight, so just the model field
   // shows a spinner — the rest of the modal (provider select, API keys, etc.) stays fully usable.
+  const [agentPosition, setAgentPosition] = useState<AgentPosition>(loadAgentPosition);
   const [modelsLoading, setModelsLoading] = useState(false);
   // Draft API keys for BOTH here: each provider row keeps its own typed-but-unsaved value, so the
   // user can fill several keys and save them all at once (the main process persists each provider's
@@ -356,6 +362,31 @@ function SettingsModal({
 
             {activeTab === "ia" && (
               <>
+                <section className="settings-section">
+                  <div className="settings-section-head">
+                    <h4>Posição do agente</h4>
+                    <p className="settings-hint">
+                      Abra o agente como uma aba do editor ou como um painel fixo à direita.
+                    </p>
+                  </div>
+                  <div className="settings-card">
+                    <label className="settings-field">
+                      <span>Posição</span>
+                      <select
+                        value={agentPosition}
+                        onChange={(event) => {
+                          const value = event.target.value as AgentPosition;
+                          setAgentPosition(value);
+                          saveAgentPosition(value);
+                        }}
+                      >
+                        <option value="tab">Aba do editor</option>
+                        <option value="right">Painel à direita</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+
                 <section className="settings-section">
                   <div className="settings-section-head">
                     <h4>Provedor de IA do agente</h4>

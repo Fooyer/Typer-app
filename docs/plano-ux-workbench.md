@@ -222,7 +222,7 @@ VS Code): superfícies chapadas, raio de 4px, cabeçalhos de 11px em caixa alta 
   do que o resto do app já usa, e reescrever o visual do `SqlRunner` e do `AgentPanel` com eles:
   sem cores fixas fora dos tokens, sem cartões arredondados de 6–12px, densidade do workbench.
   Mesma funcionalidade e mesmos textos. Funciona nos temas claro e escuro.
-- [ ] **T5.2 Agente à direita.** Configuração "Posição do agente: aba do editor | painel à direita"
+- [x] **T5.2 Agente à direita.** Configuração "Posição do agente: aba do editor | painel à direita"
   (em Configurações, persistida em `localStorage` num `utils/agentDockPreference.ts` testado). No
   modo painel, abrir o agente mostra uma coluna redimensionável à direita da área do editor (largura
   persistida), para a raiz da aba ativa, com botão de fechar; abas de agente já abertas continuam.

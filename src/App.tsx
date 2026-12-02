@@ -7,7 +7,7 @@ import { confirmDialog } from "./components/ConfirmModal";
 import { createSessionSkips, effectiveReadOnly, isProdEnvironment, shouldConfirmProd } from "./utils/prodSafety";
 import { Bot, Circle, Database, FileText, GitCompare, Home, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
-import { PanelBottom, PanelLeft } from "lucide-react";
+import { PanelBottom, PanelLeft, Repeat } from "lucide-react";
 import TitleBarCenter from "./components/TitleBarCenter";
 import WorkspaceSwitcher from "./components/WorkspaceSwitcher";
 import StatusBar from "./components/StatusBar";
@@ -99,6 +99,18 @@ import {
   type SessionTab,
 } from "./utils/session";
 import { loadInspectorOpen, saveInspectorOpen } from "./utils/inspectorPreference";
+import {
+  clampDockWidth,
+  loadAgentDockOpen,
+  loadAgentDockRoot,
+  saveAgentDockRoot,
+  loadAgentDockWidth,
+  loadAgentPosition,
+  onAgentPositionChange,
+  saveAgentDockOpen,
+  saveAgentDockWidth,
+  type AgentPosition,
+} from "./utils/agentDockPreference";
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
 import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
 import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
@@ -128,6 +140,7 @@ if (
  * of sitting flush against the window edge. A few px taller than `.output-panel-header`'s own
  * rendered height in style.css (padding + the row of small buttons + border-bottom). */
 const OUTPUT_COLLAPSED_HEIGHT = 48;
+const AGENT_DOCK_BUSY_KEY = "agent-dock";
 
 /** How often to re-check GitHub Releases for a new version, on top of the check on startup. */
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -189,6 +202,15 @@ function App() {
   const [outputOpen, setOutputOpen] = useState(initialSession.outputOpen);
   const [inspectorOpen, setInspectorOpen] = useState(loadInspectorOpen);
   const [outputResizing, setOutputResizing] = useState(false);
+  // Agent docked on the right (Settings > "Posição do agente"). dockRoot is the root resolved when
+  // the dock was opened; the panel stays mounted while hidden only if a run is in flight.
+  const [agentPosition, setAgentPosition] = useState<AgentPosition>(loadAgentPosition);
+  const [dockRoot, setDockRoot] = useState(loadAgentDockRoot);
+  const [agentDockOpen, setAgentDockOpen] = useState(
+    () => loadAgentDockOpen() && loadAgentPosition() === "right" && loadAgentDockRoot() !== null,
+  );
+  const [agentDockWidth, setAgentDockWidth] = useState(loadAgentDockWidth);
+  useEffect(() => saveAgentDockRoot(dockRoot), [dockRoot]);
   const [sidebarWidth, setSidebarWidth] = useState(initialSession.sidebarWidth);
   const [outputHeight, setOutputHeight] = useState(initialSession.outputHeight);
   const [logLines, setLogLines] = useState<LogLine[]>([]);
@@ -214,6 +236,15 @@ function App() {
   const [serverContext, setServerContext] = useState<ServerContextInfo | null>(null);
   const [compileStatus, setCompileStatus] = useState<CompileStatus | null>(null);
   const [busyAgentTabs, setBusyAgentTabs] = useState<ReadonlySet<string>>(new Set());
+  const dockBusy = busyAgentTabs.has(AGENT_DOCK_BUSY_KEY);
+  useEffect(() => onAgentPositionChange(setAgentPosition), []);
+  // Switching to "tab" closes the dock (kept hidden, not killed, if a run is in flight).
+  useEffect(() => {
+    if (agentPosition !== "tab") return;
+    setAgentDockOpen(false);
+    saveAgentDockOpen(false);
+    if (!dockBusy) setDockRoot(null);
+  }, [agentPosition, dockBusy]);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   useEffect(() => {
     if (!hasElectronAPI) return;
@@ -1411,7 +1442,60 @@ function App() {
       appendLog("Nenhuma raiz no workspace ativo para abrir o agente.", "warn");
       return;
     }
-    openAgentTab(root.connectionId, root.namespace);
+    openAgent(root.connectionId, root.namespace);
+  }
+
+  function openAgent(connectionId: string, namespace: string) {
+    if (agentPosition === "right") openAgentDock(connectionId, namespace);
+    else openAgentTab(connectionId, namespace);
+  }
+
+  function openAgentDock(connectionId: string, namespace: string) {
+    // Never swap the root under a running agent: just show the dock again.
+    if (!dockBusy) setDockRoot({ connectionId, namespace });
+    setAgentDockOpen(true);
+    saveAgentDockOpen(true);
+  }
+
+  function closeAgentDock() {
+    setAgentDockOpen(false);
+    saveAgentDockOpen(false);
+    if (!dockBusy) setDockRoot(null);
+  }
+
+  function toggleAgentDock() {
+    if (agentDockOpen) {
+      closeAgentDock();
+      return;
+    }
+    if (dockRoot) {
+      setAgentDockOpen(true);
+      saveAgentDockOpen(true);
+      return;
+    }
+    void openAgentFromCommand();
+  }
+
+  function startDockResize(event: React.MouseEvent) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = agentDockWidth;
+    let latest = startWidth;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    function onMove(moveEvent: MouseEvent) {
+      latest = clampDockWidth(startWidth - (moveEvent.clientX - startX));
+      setAgentDockWidth(latest);
+    }
+    function onUp() {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      saveAgentDockWidth(latest);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   }
 
   function openSqlTab(root?: { connectionId: string; namespace: string }) {
@@ -2247,6 +2331,14 @@ function App() {
       run: () => void openAgentFromCommand(),
     },
     {
+      id: "agent.toggleDock",
+      title: "Alternar painel do agente",
+      category: "Agente",
+      when: () => agentPosition === "right",
+      checked: () => agentDockOpen,
+      run: toggleAgentDock,
+    },
+    {
       id: "tabs.close",
       title: "Fechar aba",
       category: "Abas",
@@ -2329,7 +2421,7 @@ function App() {
         "view.sql",
       ],
     },
-    { label: "Agente", items: ["agent.open"] },
+    { label: "Agente", items: ["agent.open", "agent.toggleDock"] },
   ];
 
   const studioSubmenus = studioMenus
@@ -2493,7 +2585,7 @@ function App() {
                 onOpenApiTester={(connectionId, namespace, docName) =>
                   void openApiTesterForDocument(connectionId, namespace, docName)
                 }
-                onOpenAgent={openAgentTab}
+                onOpenAgent={openAgent}
                 onCompareDocument={
                   scopeRoots.length >= 2
                     ? (connectionId, namespace, docName) =>
@@ -2815,6 +2907,71 @@ function App() {
             />
           </div>
         </div>
+        {dockRoot && (
+          <>
+            {agentDockOpen && (
+              <div className="resize-handle resize-handle-x" onMouseDown={startDockResize} />
+            )}
+            <aside
+              className="agent-dock"
+              style={{ width: agentDockWidth, display: agentDockOpen ? "flex" : "none" }}
+              aria-label="Painel do agente"
+            >
+              <div className="ui-panel-header">
+                <span title={`${dockRoot.connectionId} / ${dockRoot.namespace}`}>
+                  Agente: {dockRoot.namespace}
+                </span>
+                <span className="agent-dock-actions">
+                  {!dockBusy &&
+                    activeTab?.connectionId &&
+                    activeTab.namespace &&
+                    (activeTab.connectionId !== dockRoot.connectionId ||
+                      activeTab.namespace !== dockRoot.namespace) && (
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-icon"
+                        title={`Usar a raiz da aba ativa: ${activeTab.namespace}`}
+                        onClick={() =>
+                          setDockRoot({
+                            connectionId: activeTab.connectionId!,
+                            namespace: activeTab.namespace!,
+                          })
+                        }
+                      >
+                        <Icon icon={Repeat} size={14} />
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-icon"
+                    title="Fechar painel do agente"
+                    onClick={closeAgentDock}
+                  >
+                    <Icon icon={X} size={14} />
+                  </button>
+                </span>
+              </div>
+              <div className="agent-dock-body">
+                <AgentPanel
+                  key={`${dockRoot.connectionId}|${dockRoot.namespace}`}
+                  connectionId={dockRoot.connectionId}
+                  namespace={dockRoot.namespace}
+                  onLog={appendLog}
+                  onDocumentSaved={handleAgentDocumentSaved}
+                  onBusyChange={(busy) =>
+                    setBusyAgentTabs((prev) => {
+                      if (prev.has(AGENT_DOCK_BUSY_KEY) === busy) return prev;
+                      const next = new Set(prev);
+                      if (busy) next.add(AGENT_DOCK_BUSY_KEY);
+                      else next.delete(AGENT_DOCK_BUSY_KEY);
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            </aside>
+          </>
+        )}
       </div>
       <StatusBar
         context={resolveStatusContext(activeTab, serverContext)}
