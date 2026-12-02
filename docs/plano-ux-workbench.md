@@ -136,6 +136,31 @@ cada fase.
   menu de contexto (Atualizar, Remover do workspace, Só leitura, Trocar namespace). Hook
   `useRootDocuments`. Novo arquivo/classe/exportar operam na raiz do nó clicado. Conectar a um
   servidor pela view Servidores = adicionar raiz ao workspace ativo.
+
+  Dividida em 3 commits (ordem obrigatória; cada um deixa o app funcionando). Decisão: a barra do
+  explorador (filtro, arquivos de sistema, recolher, atualizar) fica **uma só, no topo**, e vale para
+  todas as raízes; documentos, carregamento, erro e pastas expandidas são por raiz.
+
+  - [ ] **T3.3a Extrair `RootExplorer` (sem mudar comportamento).** `components/RootExplorer.tsx`
+    recebe `{ connectionId, namespace, filter, showSystemFiles, activeDocument }` e cuida de uma
+    raiz: hook `useRootDocuments` (lista, carregando, erro, recarregar; atualiza o índice de classes),
+    `FileExplorer`, menu de contexto, novo arquivo/classe, renomear, mover, excluir, exportar. Handle
+    imperativo `{ refresh, reveal, collapseAll, openExportDialog }`. O `ConnectionsPanel` mantém
+    servidores, formulário, seletor de namespace e a barra, e renderiza um `RootExplorer`. Lógica
+    pura que sair no caminho vai para `utils/` com teste.
+    *Aceite:* explorador, atalhos e handle do painel (`refreshDocuments`, `revealDocument`,
+    `openExportDialog`, `getActiveContext`, `changeNamespace`) iguais a antes.
+  - [ ] **T3.3b Várias raízes.** O explorador lista as raízes do workspace ativo (`useWorkspaces`),
+    cada uma com cabeçalho recolhível "Conexão · NAMESPACE" + `EnvTag` + carregando/erro. **Raiz
+    ativa** = a última clicada (padrão: a primeira); chip da barra de título, barra de status, Specs,
+    `getActiveContext` e `changeNamespace` (= `updateRoot` do namespace) seguem a raiz ativa.
+    Conectar na view Servidores = `addRoot` (namespace padrão validado por `listNamespaces`) e torná-la
+    ativa. `refreshDocuments`/`revealDocument` vão para a raiz com o mesmo connectionId+namespace.
+    Excluir conexão → `pruneConnections`. Índice de classes = união das raízes carregadas.
+    Workspace vazio → mensagem apontando para Servidores.
+  - [ ] **T3.3c Menu da raiz.** Clique direito no cabeçalho: Atualizar, Novo arquivo, Nova classe,
+    Exportar…, Trocar namespace (lista vinda do servidor), Só leitura (só alterna a flag; o bloqueio é
+    da T3.6), Remover do workspace.
 - [ ] **T3.4 Gerenciar workspaces.** Seletor de workspace na barra de título; modal para criar,
   renomear, excluir e adicionar raiz (conexão + namespace, lista de namespaces vinda do servidor).
 - [ ] **T3.5 Abas e escopo.** Abas mostram a cor da raiz; título desambiguado quando o mesmo
