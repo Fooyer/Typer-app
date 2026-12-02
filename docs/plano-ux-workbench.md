@@ -72,6 +72,44 @@ cada fase.
   localizar, substituir, ir para linha, via ações do Monaco) e **Ajuda** (atalhos, versão,
   verificar atualizações, sobre). Menus do Studio agrupados em um menu "Controle de Código".
   "Importar Tema" e "Configurações" juntos no lugar certo.
+
+  Dividida em 4 commits (ordem obrigatória; cada um deixa o app funcionando):
+
+  - [ ] **T2.1a Núcleo puro (só utils + testes).**
+    `utils/fuzzy.ts`: `fuzzyScore(query, text)` → `{ score, matches: number[] } | null`
+    (subsequência sem diferenciar maiúsculas; bônus para início de palavra e letras seguidas;
+    `matches` alimenta o destaque). `utils/keybinding.ts`: `normalizeShortcut("ctrl+shift+p")` →
+    `"Ctrl+Shift+P"`, `eventToShortcut(KeyboardEvent)` (Ctrl/Meta viram `Ctrl`, ordem fixa
+    Ctrl+Alt+Shift+tecla; `Tab`, `F1`…`F12`, setas), `matchesShortcut(event, shortcut)`.
+    `src/commands/registry.ts`: tipos `Command { id, title, category, shortcut?, global?, when?,
+    checked?, run }` (`global` padrão `true`; `false` = atalho só exibido porque o Monaco já trata,
+    ex.: Ctrl+Z/Ctrl+F) e funções puras `findCommandForEvent(commands, event)` (ignora `global:false`
+    e `when()` falso) e `buildMenus(layout, commands)`, onde `layout` lista ids/separadores/submenus
+    por menu e vira `MenuDef[]` (`when()` falso → `disabled`).
+    *Aceite:* testes de fuzzy (ordem de ranking, sem match, acentos/maiúsculas), keybinding
+    (normalização, Meta≡Ctrl, Shift+Tab) e registro (despacho, `when`, `global:false`, menu com id
+    desconhecido falha no teste). Nada muda na UI.
+  - [ ] **T2.1b Despachante + menus a partir do registro.** Hook `useCommands()` em
+    `src/commands/` monta a lista a cada render (closures sobre o estado atual) e guarda num ref; **um**
+    listener `keydown` em captura, registrado uma vez, lê o ref (corrige as deps velhas do
+    `useEffect` atual). Migrar Ctrl+S, Ctrl+W, Ctrl+Tab/Ctrl+Shift+Tab, Ctrl+Shift+F, Ctrl+O e todos os
+    itens atuais de Arquivo/Ver/Agente para comandos; `menus` em `App.tsx` passa a sair de
+    `buildMenus`. Menus do servidor (Studio) continuam dinâmicos, anexados depois.
+    *Aceite:* mesmos menus, rótulos e atalhos de antes; nenhum `keydown` de atalho global restante em
+    `App.tsx`; checagem manual de Ctrl+S/W/Tab com o foco no Monaco.
+  - [ ] **T2.1c Paleta de comandos.** `CommandPalette.tsx` (Ctrl+Shift+P e F1): lista os comandos com
+    `when()` verdadeiro, ordenados por `fuzzyScore`, mostra categoria, atalho e trecho destacado;
+    ↑/↓/Enter/Esc; últimos 5 usados no topo com a busca vazia (`localStorage`). Reaproveitar o estilo
+    do `QuickOpenClassModal`.
+    *Aceite:* todo comando do registro aparece e executa; foco volta ao editor ao fechar.
+  - [ ] **T2.1d Menus Editar e Ajuda + reorganização.** `CodeEditorHandle.runAction(id)` (via
+    `editor.trigger`): desfazer, refazer, localizar (`actions.find`), substituir
+    (`editor.action.startFindReplaceAction`), ir para linha (`editor.action.gotoLine`), todos com
+    `global:false` e `when` = aba de código ativa. **Ajuda:** Atalhos de teclado (modal gerado do
+    registro), Verificar atualizações (`updater.check`), Sobre (versão do app). Menus do Studio viram
+    submenus de um único menu **Controle de Código** (só aparece se houver itens). **Arquivo →
+    Preferências ▸** Configurações…, Tema ▸, Importar Tema… (saem de Ver/Arquivo).
+    *Aceite:* barra final = Arquivo · Editar · Ver · Agente · [Controle de Código] · Ajuda.
 - [ ] **T2.2 MenuBar acessível.** Alt foca a barra; ←/→ entre menus, ↑/↓ nos itens, Enter/Esc,
   → abre submenu; separadores; `role="menubar"/"menu"/"menuitem"`.
 - [ ] **T2.3 Barra de título.** Centro: Command Center ("Buscar… — conexão / namespace") que abre
