@@ -11,6 +11,7 @@ import {
   goToClassReference,
   registerObjectScriptDefinition,
 } from "../monaco/classReferenceNavigation";
+import { registerObjectScriptSymbols } from "../monaco/objectscriptSymbols";
 import { registerObjectScriptHover } from "../monaco/objectscript-hover";
 import { computeParameterUsageDecorations } from "../monaco/parameterHighlight";
 import { registerAllBuiltinThemes } from "../themes/registry";
@@ -90,6 +91,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
     registerAllBuiltinThemes(monaco);
     registerObjectScriptCompletion(monaco);
     registerObjectScriptDefinition(monaco);
+    registerObjectScriptSymbols(monaco);
     registerObjectScriptHover(monaco);
 
     // Wait for the TextMate grammar so the editor never briefly flashes the bootstrap Monarch colors.
