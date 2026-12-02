@@ -206,7 +206,7 @@ cada fase.
   - [x] **T4.3b Edição.** Editar tipo, keywords e valor de parâmetro reescreve só as linhas do
     cabeçalho do membro (`startLine..headerEndLine`) no buffer da aba, que fica suja até salvar.
     Respeita aba/raiz só leitura.
-- [ ] **T4.4 Importar servidores do Studio.** Comando Rust que lê
+- [x] **T4.4 Importar servidores do Studio.** Comando Rust que lê
   `HKLM\SOFTWARE\(WOW6432Node\)Intersystems\Cache\Servers` (via `reg query`, sem crate nova) e
   devolve host/porta/nome; tela de pré-visualização para escolher quais criar.
   **Risco:** não compila localmente; precisa de Build Tools do VS instalados ou de um build de CI.

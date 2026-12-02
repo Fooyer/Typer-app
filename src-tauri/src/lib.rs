@@ -8,6 +8,7 @@ mod connections;
 mod dialogs;
 mod specs;
 mod studio_csp;
+mod studio_registry;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -36,6 +37,7 @@ pub fn run() {
             atelier_commands::atelier_invoke_studio_user_action,
             atelier_commands::atelier_invoke_studio_after_user_action,
             studio_csp::studio_open_csp_action,
+            studio_registry::studio_list_registry_servers,
             dialogs::dialog_save_text_file,
             agent_run::agent_run,
             agent_run::agent_abort,

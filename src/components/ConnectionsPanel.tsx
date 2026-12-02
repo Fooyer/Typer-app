@@ -20,6 +20,7 @@ import { Icon } from "./Icon";
 import type { ConnectionProfile } from "../platform/types";
 import { parseServerUrl } from "../utils/serverUrl";
 import ExplorerToolbar from "./ExplorerToolbar";
+import ImportStudioServersModal from "./ImportStudioServersModal";
 import RootExplorer, { type RootExplorerHandle } from "./RootExplorer";
 import SidebarSection from "./SidebarSection";
 import { ConnectionEnvTag } from "./EnvTag";
@@ -103,6 +104,8 @@ export interface ConnectionsPanelHandle {
   /** Opens the multi-class export dialog, pre-selecting the given class names. Lets the editor menu
    * ("Exportar Classe como XML…") route through the same picker as every other export entry point. */
   openExportDialog: (initialDocNames: string[]) => void;
+  /** Opens the "Importar servidores do Studio" preview (reads the Windows registry). */
+  openStudioImport: () => void;
   /** Returns the currently connected server context (sidebar's active connection/namespace), or
    * null when no connection is active. Lets the Welcome page call things like "open class" and
    * "find in files" even when the active tab itself (the welcome tab) has no server context. */
@@ -153,6 +156,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
     const [connectionsCollapsed, setConnectionsCollapsed] = useState(false);
     const [specsCollapsed, setSpecsCollapsed] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
+    const [studioImportOpen, setStudioImportOpen] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
     const workspaceState = useWorkspaces();
     const roots = activeWorkspace(workspaceState).roots;
@@ -417,6 +421,9 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         },
         openExportDialog(initialDocNames: string[]) {
           activeHandle()?.openExportDialog(initialDocNames);
+        },
+        openStudioImport() {
+          setStudioImportOpen(true);
         },
       }),
       [],
@@ -907,6 +914,15 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
         </SidebarSection>
         </div>
         {renderRootMenu()}
+        {studioImportOpen && (
+          <ImportStudioServersModal
+            onLog={onLog}
+            onImported={async (count) => {
+              if (count > 0) await refreshConnections();
+            }}
+            onClose={() => setStudioImportOpen(false)}
+          />
+        )}
 
         <div className="sidebar-view" hidden={view !== "specs"}>
         <SpecsPanel
@@ -927,9 +943,14 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           collapsed={connectionsCollapsed}
           onToggleCollapsed={() => setConnectionsCollapsed((value) => !value)}
           actions={
-            <button type="button" onClick={newConnection} title="Nova conexão">
-              +
-            </button>
+            <>
+              <button type="button" onClick={() => setStudioImportOpen(true)} title="Importar do Studio…">
+                Studio
+              </button>
+              <button type="button" onClick={newConnection} title="Nova conexão">
+                +
+              </button>
+            </>
           }
         >
           <ul className="connections-list">

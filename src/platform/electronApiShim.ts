@@ -238,6 +238,7 @@ function contextBridgeShim(): void {
     },
     studio: {
       openCspAction: (url) => call<"1" | "2">("studio_open_csp_action", { url }),
+      listRegistryServers: () => call<{ key: string; output: string }[]>("studio_list_registry_servers"),
     },
     shell: {
       openExternal: (url) => openUrl(url),

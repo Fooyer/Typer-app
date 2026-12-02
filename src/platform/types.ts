@@ -252,6 +252,8 @@ export interface ElectronAPI {
   };
   studio: {
     openCspAction: (url: string) => Promise<"1" | "2">;
+    /** Raw `reg query /s` output per Studio server registry key (empty off Windows). */
+    listRegistryServers: () => Promise<{ key: string; output: string }[]>;
   };
   shell: {
     openExternal: (url: string) => Promise<void>;

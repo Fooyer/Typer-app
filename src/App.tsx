@@ -2187,6 +2187,12 @@ function App() {
       run: () => setWorkspaceMenuRequest((n) => n + 1),
     },
     {
+      id: "servers.importStudio",
+      title: "Servidores: Importar do Studio…",
+      category: "Servidores",
+      run: () => connectionsPanelRef.current?.openStudioImport(),
+    },
+    {
       id: "workspace.manage",
       title: "Workspace: Gerenciar workspaces…",
       category: "Workspace",
