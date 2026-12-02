@@ -4,6 +4,8 @@ interface QuickOpenClassModalProps {
   classNames: string[];
   onOpen: (className: string) => void;
   onClose: () => void;
+  /** Typing ">" first switches to the command palette; receives the text typed after it. */
+  onSwitchToCommands?: (rest: string) => void;
 }
 
 const MAX_RESULTS = 100;
@@ -25,7 +27,12 @@ function rankMatches(query: string, names: string[]): string[] {
 }
 
 /** Studio's Ctrl+O "Open Class" — type a (partial) class name, arrow keys to pick, Enter to open. */
-function QuickOpenClassModal({ classNames, onOpen, onClose }: QuickOpenClassModalProps) {
+function QuickOpenClassModal({
+  classNames,
+  onOpen,
+  onClose,
+  onSwitchToCommands,
+}: QuickOpenClassModalProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -68,9 +75,13 @@ function QuickOpenClassModal({ classNames, onOpen, onClose }: QuickOpenClassModa
           ref={inputRef}
           className="quick-open-input"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (onSwitchToCommands && value.startsWith(">")) onSwitchToCommands(value.slice(1));
+            else setQuery(value);
+          }}
           onKeyDown={handleKeyDown}
-          placeholder="Nome da classe… (Enter abre, Esc cancela)"
+          placeholder="Nome da classe… (digite > para comandos)"
         />
         <ul className="quick-open-list">
           {matches.length === 0 && <li className="quick-open-empty">Nenhuma classe encontrada.</li>}

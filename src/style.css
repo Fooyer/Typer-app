@@ -152,6 +152,114 @@ body {
   white-space: nowrap;
 }
 
+.titlebar-center {
+  -webkit-app-region: no-drag;
+  flex: 0 1 640px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.titlebar button.titlebar-icon-button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.titlebar button.titlebar-icon-button:hover:not(:disabled),
+.titlebar button.titlebar-icon-button:focus-visible {
+  background: var(--bg-hover);
+}
+
+.titlebar button.titlebar-icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.titlebar button.titlebar-icon-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.titlebar-toggles {
+  -webkit-app-region: no-drag;
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+}
+
+.titlebar button.command-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-input);
+  border-color: var(--border-input);
+}
+
+.titlebar button.command-center:hover {
+  border-color: var(--text);
+}
+
+.command-center-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-chip-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* data-env ("dev" | "test" | "prod") is the hook for the environment colour (T3.1);
+   --env-color falls back to a neutral grey until then. */
+.titlebar button.context-chip {
+  --env-color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 12px;
+  border-color: color-mix(in srgb, var(--env-color) 40%, transparent);
+}
+
+.context-chip-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--env-color);
+  opacity: 0.7;
+}
+
+.context-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-chip-menu {
+  left: auto;
+  right: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
 .titlebar-status {
   font-size: 12px;
   opacity: 0.8;

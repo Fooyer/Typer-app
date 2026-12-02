@@ -1,12 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
+import { PanelBottom, PanelLeft } from "lucide-react";
+import TitleBarCenter from "./components/TitleBarCenter";
+import {
+  back as navBackHistory,
+  canBack,
+  canForward,
+  currentLocation,
+  emptyHistory,
+  forward as navForwardHistory,
+  push as navPush,
+  removeDocument as navRemoveDocument,
+  type NavHistory,
+  type NavLocation,
+} from "./utils/navHistory";
 import * as monaco from "monaco-editor";
 import AgentPanel from "./components/AgentPanel";
 import AppLogo from "./components/AppLogo";
 import ApiTester from "./components/ApiTester";
 import CodeEditor, { type CodeEditorHandle } from "./components/CodeEditor";
-import ConnectionsPanel, { type ConnectionsPanelHandle } from "./components/ConnectionsPanel";
+import ConnectionsPanel, {
+  type ConnectionsPanelHandle,
+  type ServerContextInfo,
+} from "./components/ConnectionsPanel";
 import MenuBar, { type MenuDef } from "./components/MenuBar";
 import { buildMenus, type Command, type MenuLayout } from "./commands/registry";
 import { useCommandDispatcher } from "./commands/useCommandDispatcher";
@@ -147,6 +164,12 @@ function App() {
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteInitialQuery, setPaletteInitialQuery] = useState("");
+  const [serverContext, setServerContext] = useState<ServerContextInfo | null>(null);
+  const [navHistory, setNavHistory] = useState<NavHistory>(emptyHistory);
+  const navRef = useRef<NavHistory>(navHistory);
+  // True while Back/Forward itself opens a document, so that navigation is not recorded again.
+  const navSuppressRef = useRef(false);
   const [outputTab, setOutputTab] = useState<OutputTab>("log");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMask, setSearchMask] = useState("");
@@ -182,6 +205,67 @@ function App() {
     if (activeTab?.connectionId && activeTab?.namespace)
       return { connectionId: activeTab.connectionId, namespace: activeTab.namespace };
     return connectionsPanelRef.current?.getActiveContext() ?? null;
+  }
+
+  function setNav(next: NavHistory) {
+    navRef.current = next;
+    setNavHistory(next);
+  }
+
+  /** Records `destination`, first recording the document being left so Back returns to it. */
+  function recordNav(destination: NavLocation) {
+    if (navSuppressRef.current) return;
+    let next = navRef.current;
+    if (activeTab?.connectionId && activeTab.namespace && activeTab.docName) {
+      next = navPush(next, {
+        connectionId: activeTab.connectionId,
+        namespace: activeTab.namespace,
+        docName: activeTab.docName,
+      });
+    }
+    setNav(navPush(next, destination));
+  }
+
+  async function goToLocation(location: NavLocation) {
+    const { connectionId, namespace, docName, line } = location;
+    const existing = tabsRef.current.find(
+      (tab) =>
+        tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
+    );
+    if (existing) {
+      setActiveTabId(existing.id);
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
+      return;
+    }
+    try {
+      const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
+      const id = `doc-${nextTabId.current}`;
+      navSuppressRef.current = true;
+      try {
+        handleOpenDocument(connectionId, namespace, docName, doc.content.join("\n"));
+      } finally {
+        navSuppressRef.current = false;
+      }
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line));
+    } catch (error) {
+      appendLog(`Não foi possível abrir "${docName}": ${(error as Error).message}`, "error");
+    }
+  }
+
+  function navigateBack() {
+    const next = navBackHistory(navRef.current);
+    const target = currentLocation(next);
+    if (next === navRef.current || !target) return;
+    setNav(next);
+    void goToLocation(target);
+  }
+
+  function navigateForward() {
+    const next = navForwardHistory(navRef.current);
+    const target = currentLocation(next);
+    if (next === navRef.current || !target) return;
+    setNav(next);
+    void goToLocation(target);
   }
 
   function appendLog(message: string, level: LogLevel = "info") {
@@ -369,6 +453,7 @@ function App() {
       (t) => t.connectionId === connectionId && t.namespace === namespace && t.docName === docName,
     );
     if (tab) removeTab(tab.id);
+    setNav(navRemoveDocument(navRef.current, connectionId, namespace, docName));
   }
 
   function handleDocumentRenamed(
@@ -470,14 +555,15 @@ function App() {
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === name,
     );
     if (existing) {
+      const line = methodName ? (findMethodLine(existing.content, methodName) ?? undefined) : undefined;
+      recordNav({ connectionId, namespace, docName: name, line });
       setActiveTabId(existing.id);
-      if (methodName) {
-        const line = findMethodLine(existing.content, methodName);
-        if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
-      }
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
       return;
     }
     const id = `doc-${nextTabId.current++}`;
+    const newLine = methodName ? (findMethodLine(content, methodName) ?? undefined) : undefined;
+    recordNav({ connectionId, namespace, docName: name, line: newLine });
     setTabs((prev) => [
       ...prev,
       {
@@ -494,10 +580,7 @@ function App() {
     setActiveTabId(id);
     appendLog(`${name} aberto (${namespace}).`, "success");
     applyReadOnlyStatus(id, connectionId, namespace, name);
-    if (methodName) {
-      const line = findMethodLine(content, methodName);
-      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, line));
-    }
+    if (newLine) requestAnimationFrame(() => codeEditorRef.current?.revealLine(id, newLine));
   }
 
   /** Walks up `className`'s `Extends` chain (breadth-first, one visit per class) looking for a
@@ -599,11 +682,10 @@ function App() {
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
     );
     if (existing) {
+      const line = methodName ? (findMethodLine(existing.content, methodName) ?? undefined) : undefined;
+      recordNav({ connectionId, namespace, docName, line });
       setActiveTabId(existing.id);
-      if (methodName) {
-        const line = findMethodLine(existing.content, methodName);
-        if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
-      }
+      if (line) requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
       return;
     }
     appendLog(`Abrindo definição de ${targetClassName}…`);
@@ -623,6 +705,7 @@ function App() {
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === name,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName: name });
       setActiveTabId(existing.id);
       return;
     }
@@ -643,6 +726,7 @@ function App() {
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
     );
     if (existing) {
+      recordNav({ connectionId, namespace, docName, line });
       setActiveTabId(existing.id);
       requestAnimationFrame(() => codeEditorRef.current?.revealLine(existing.id, line));
       return;
@@ -651,6 +735,7 @@ function App() {
       const doc = await window.electronAPI.atelier.getDocument(connectionId, namespace, docName);
       const id = `doc-${nextTabId.current++}`;
       const content = doc.content.join("\n");
+      recordNav({ connectionId, namespace, docName, line });
       setTabs((prev) => [
         ...prev,
         {
@@ -1561,6 +1646,11 @@ function App() {
     ? tabs.find((tab) => tab.id === pendingCloseId)
     : undefined;
 
+  function openPalette(initialQuery = "") {
+    setPaletteInitialQuery(initialQuery);
+    setPaletteOpen(true);
+  }
+
   const hasSpec = activeTab?.kind === "spec";
   const commands: Command[] = [
     {
@@ -1624,6 +1714,28 @@ function App() {
       run: () => setOutputOpen((open) => !open),
     },
     {
+      id: "view.commandCenter",
+      title: "Buscar classe…",
+      category: "Ver",
+      run: () => setQuickOpenOpen(true),
+    },
+    {
+      id: "nav.back",
+      title: "Voltar",
+      category: "Navegar",
+      shortcut: "Alt+ArrowLeft",
+      when: () => canBack(navHistory),
+      run: navigateBack,
+    },
+    {
+      id: "nav.forward",
+      title: "Avançar",
+      category: "Navegar",
+      shortcut: "Alt+ArrowRight",
+      when: () => canForward(navHistory),
+      run: navigateForward,
+    },
+    {
       id: "view.revealInExplorer",
       title: "Revelar no explorador",
       category: "Ver",
@@ -1641,7 +1753,7 @@ function App() {
       title: "Mostrar todos os comandos",
       category: "Ver",
       shortcut: "Ctrl+Shift+P",
-      run: () => setPaletteOpen(true),
+      run: openPalette,
     },
     {
       id: "palette.showF1",
@@ -1649,7 +1761,7 @@ function App() {
       category: "Ver",
       shortcut: "F1",
       hidden: true,
-      run: () => setPaletteOpen(true),
+      run: openPalette,
     },
     { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: openSqlTab },
     {
@@ -1820,6 +1932,38 @@ function App() {
         <AppLogo />
         <MenuBar menus={menus} />
         <span className="titlebar-title" />
+        <TitleBarCenter
+          context={serverContext}
+          canBack={canBack(navHistory)}
+          canForward={canForward(navHistory)}
+          onBack={navigateBack}
+          onForward={navigateForward}
+          onOpenSearch={() => setQuickOpenOpen(true)}
+          onChangeNamespace={(namespace) => connectionsPanelRef.current?.changeNamespace(namespace)}
+        />
+        <span className="titlebar-title" />
+        <div className="titlebar-toggles" onDoubleClick={(event) => event.stopPropagation()}>
+          <button
+            type="button"
+            className="titlebar-icon-button"
+            title="Alternar barra lateral"
+            aria-label="Alternar barra lateral"
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((open) => !open)}
+          >
+            <Icon icon={PanelLeft} size={14} />
+          </button>
+          <button
+            type="button"
+            className="titlebar-icon-button"
+            title="Alternar painel inferior"
+            aria-label="Alternar painel inferior"
+            aria-pressed={outputOpen}
+            onClick={() => setOutputOpen((open) => !open)}
+          >
+            <Icon icon={PanelBottom} size={14} />
+          </button>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -1888,9 +2032,9 @@ function App() {
         </div>
       </div>
       <div className="workbench">
-        {panelOpen && (
-          <>
-            <div className="sidebar-container" style={{ width: sidebarWidth }}>
+        {/* Kept mounted when closed so the connection, namespace and tree state survive. */}
+        <>
+            <div className="sidebar-container" style={{ width: sidebarWidth, display: panelOpen ? undefined : "none" }}>
               <ConnectionsPanel
                 ref={connectionsPanelRef}
                 onOpenDocument={handleOpenDocument}
@@ -1904,6 +2048,7 @@ function App() {
                 onOpenSpec={openSpecTab}
                 onSpecDeleted={handleSpecDeleted}
                 onSpecRenamed={handleSpecRenamed}
+                onContextChange={setServerContext}
                 activeDocument={
                   activeTab?.connectionId && activeTab.namespace && activeTab.docName
                     ? {
@@ -1915,9 +2060,8 @@ function App() {
                 }
               />
             </div>
-            <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />
-          </>
-        )}
+            {panelOpen && <div className="resize-handle resize-handle-x" onMouseDown={startSidebarResize} />}
+        </>
         <div className="editor-column">
           <div className="tab-bar">
             <div className="tab-bar-scroll">
@@ -2284,7 +2428,13 @@ function App() {
       )}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
-      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && (
+        <CommandPalette
+          commands={commands}
+          initialQuery={paletteInitialQuery}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
 
       {quickOpenOpen && (
         <QuickOpenClassModal
@@ -2294,6 +2444,10 @@ function App() {
             void openClassByName(className);
           }}
           onClose={() => setQuickOpenOpen(false)}
+          onSwitchToCommands={(rest) => {
+            setQuickOpenOpen(false);
+            openPalette(rest);
+          }}
         />
       )}
     </>

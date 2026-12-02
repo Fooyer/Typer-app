@@ -45,6 +45,16 @@ interface ConnectionsPanelProps {
   /** Document of the active editor tab; highlighted in the explorer when it belongs to the shown
    * connection and namespace. */
   activeDocument?: { connectionId: string; namespace: string; docName: string } | null;
+  /** Fired when the active connection, its namespace or the namespace list changes. */
+  onContextChange?: (context: ServerContextInfo | null) => void;
+}
+
+/** What the title bar's context chip shows; null when no connection is active. */
+export interface ServerContextInfo {
+  connectionId: string;
+  connectionName: string;
+  namespace: string;
+  namespaces: string[];
 }
 
 export interface ConnectionsPanelHandle {
@@ -64,6 +74,8 @@ export interface ConnectionsPanelHandle {
   /** Reveals a document in the explorer tree (expands its folders, selects and scrolls to it).
    * Returns false when the connection/namespace shown is not the document's, or it is not listed. */
   revealDocument: (connectionId: string, namespace: string, docName: string) => boolean;
+  /** Switches the active namespace of the connected server (same as the sidebar's selector). */
+  changeNamespace: (namespace: string) => void;
 }
 
 function escapeRegExp(value: string): string {
@@ -103,6 +115,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onSpecDeleted,
       onSpecRenamed,
       activeDocument = null,
+      onContextChange,
     }: ConnectionsPanelProps,
     ref,
   ) {
@@ -326,6 +339,12 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           if (!current || current.id !== connectionId || current.namespace !== namespace) return false;
           return fileExplorerRef.current?.revealDocument(docName) ?? false;
         },
+        changeNamespace(namespace: string) {
+          const current = activeConnectionRef.current;
+          if (!current) return;
+          setActiveNamespace(namespace);
+          void loadDocuments(current.id, namespace);
+        },
         openExportDialog(initialDocNames: string[]) {
           setExportInitial(initialDocNames);
           setExportSession((session) => session + 1);
@@ -334,6 +353,24 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       }),
       [],
     );
+
+    useEffect(() => {
+      const connection = activeId ? connections.find((c) => c.id === activeId) : undefined;
+      onContextChange?.(
+        connection && activeNamespace
+          ? {
+              connectionId: connection.id,
+              connectionName: connection.name || `${connection.host}:${connection.port}`,
+              namespace: activeNamespace,
+              namespaces,
+            }
+          : null,
+      );
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeId, activeNamespace, namespaces, connections]);
+
+    // The sidebar owns the connection state, so when it unmounts the context is gone.
+    useEffect(() => () => onContextChange?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     async function connect(connection: ConnectionProfile) {
       const label = connection.name || `${connection.host}:${connection.port}`;

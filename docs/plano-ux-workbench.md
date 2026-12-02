@@ -112,7 +112,7 @@ cada fase.
     *Aceite:* barra final = Arquivo · Editar · Ver · Agente · [Controle de Código] · Ajuda.
 - [x] **T2.2 MenuBar acessível.** Alt foca a barra; ←/→ entre menus, ↑/↓ nos itens, Enter/Esc,
   → abre submenu; separadores; `role="menubar"/"menu"/"menuitem"`.
-- [ ] **T2.3 Barra de título.** Centro: Command Center ("Buscar… — conexão / namespace") que abre
+- [x] **T2.3 Barra de título.** Centro: Command Center ("Buscar… — conexão / namespace") que abre
   Quick Open; digitar `>` vira paleta. Chip de contexto (conexão · namespace, cor do ambiente) com
   dropdown para trocar namespace. Direita: alternar sidebar e painel inferior. Voltar/avançar
   (Alt+←/→) com histórico de navegação (`utils/navHistory.ts`, testado) alimentado por abrir

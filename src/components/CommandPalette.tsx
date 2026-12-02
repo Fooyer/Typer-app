@@ -6,6 +6,7 @@ import { loadRecent, pushRecent, saveRecent } from "../utils/recentCommands";
 interface CommandPaletteProps {
   commands: Command[];
   onClose: () => void;
+  initialQuery?: string;
 }
 
 function Highlighted({ text, matches }: { text: string; matches: number[] }) {
@@ -24,8 +25,8 @@ function Highlighted({ text, matches }: { text: string; matches: number[] }) {
   return <>{parts}</>;
 }
 
-function CommandPalette({ commands, onClose }: CommandPaletteProps) {
-  const [query, setQuery] = useState("");
+function CommandPalette({ commands, onClose, initialQuery = "" }: CommandPaletteProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
