@@ -27,4 +27,18 @@ export function ConnectionEnvTag({ connectionId }: { connectionId: string | null
   return <EnvTag meta={useConnectionMeta(connectionId)} />;
 }
 
+/** Small dot in the connection's environment color, for editor tabs. Nothing without metadata. */
+export function ConnectionEnvDot({ connectionId }: { connectionId: string | null | undefined }) {
+  const meta = useConnectionMeta(connectionId);
+  if (!meta) return null;
+  return (
+    <span
+      className="tab-env-dot"
+      data-env={meta.environment}
+      style={{ background: environmentColor(meta) }}
+      aria-label={`Ambiente: ${environmentLabel(meta.environment)}`}
+    />
+  );
+}
+
 export default EnvTag;

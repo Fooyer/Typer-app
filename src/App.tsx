@@ -1,4 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ConnectionEnvDot } from "./components/EnvTag";
+import { computeTabTitles } from "./utils/tabTitles";
+import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
 import { Bot, Circle, Database, FileText, Home, Lock, PlugZap, X } from "lucide-react";
 import { Icon } from "./components/Icon";
 import { PanelBottom, PanelLeft } from "lucide-react";
@@ -74,7 +77,7 @@ import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
 import { getKnownClasses } from "./monaco/classIndex";
 import { setClassMemberProvider, type ClassMember } from "./monaco/classMembers";
 import { setTypeParameterProvider } from "./monaco/typeParameters";
-import type { StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
+import type { ConnectionProfile, StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
 
 // Read once at module load (before App() ever mounts) so a persisted custom theme is registered
 // into themes/registry.ts's in-memory theme list before the component's first render asks for it.
@@ -217,6 +220,44 @@ function App() {
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   tabsRef.current = tabs;
+
+  // Display titles (disambiguating suffix + tooltip) for server tabs. Connection names come from the
+  // profile list, reloaded when a tab references an unknown connection or the window regains focus.
+  const [connectionProfiles, setConnectionProfiles] = useState<ConnectionProfile[]>([]);
+  const workspaceState = useWorkspaces();
+  useEffect(() => {
+    if (!hasElectronAPI) return;
+    const load = () => {
+      window.electronAPI.connections
+        .list()
+        .then(setConnectionProfiles)
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  const unknownConnection = tabs.some(
+    (tab) => tab.connectionId && !connectionProfiles.some((p) => p.id === tab.connectionId),
+  );
+  useEffect(() => {
+    if (!unknownConnection || !hasElectronAPI) return;
+    window.electronAPI.connections
+      .list()
+      .then(setConnectionProfiles)
+      .catch(() => {});
+  }, [unknownConnection, tabs.length]);
+  const tabDisplay = useMemo(() => {
+    const roots = activeWorkspace(workspaceState)?.roots ?? [];
+    return computeTabTitles(tabs, {
+      rootLabel: (connectionId, namespace) =>
+        roots.find((r) => r.connectionId === connectionId && r.namespace === namespace)?.label,
+      connectionName: (connectionId) => {
+        const profile = connectionProfiles.find((p) => p.id === connectionId);
+        return profile ? profile.name || `${profile.host}:${profile.port}` : undefined;
+      },
+    });
+  }, [tabs, workspaceState, connectionProfiles]);
 
   // Server context for actions that need one (open class, find-in-files, ...). Normally the active
   // tab points at a connection, but the Welcome tab doesn't — there we fall back to whatever server
@@ -2207,16 +2248,21 @@ function App() {
                   onAuxClick={(event) => {
                     if (event.button === 1) closeTab(tab.id);
                   }}
-                  title={tab.readOnly ? (tab.readOnlyReason ?? "Somente leitura") : undefined}
+                  title={
+                    [tabDisplay.get(tab.id)?.tooltip, tab.readOnly ? (tab.readOnlyReason ?? "Somente leitura") : undefined]
+                      .filter(Boolean)
+                      .join(" — ") || undefined
+                  }
                 >
                   <span className="tab-title">
+                    {tab.connectionId && <ConnectionEnvDot connectionId={tab.connectionId} />}
                     {tab.kind === "sql" && <Icon icon={Database} size={14} />}
                     {tab.kind === "api" && <Icon icon={PlugZap} size={14} />}
                     {tab.kind === "agent" && <Icon icon={Bot} size={14} />}
                     {tab.kind === "spec" && <Icon icon={FileText} size={14} />}
                     {tab.kind === "welcome" && <Icon icon={Home} size={14} />}
                     {tab.readOnly && <Icon icon={Lock} size={14} />}
-                    {tab.title}
+                    {tabDisplay.get(tab.id)?.title ?? tab.title}
                     {isDirty(tab) && <Icon icon={Circle} size={8} fill="currentColor" />}
                   </span>
                   <button

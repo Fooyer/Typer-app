@@ -171,7 +171,7 @@ cada fase.
   Dividida em 3 commits (ordem obrigatória). A "raiz" de uma aba é a do workspace ativo com o mesmo
   `connectionId` + `namespace` da aba (abas não guardam id de raiz).
 
-  - [ ] **T3.5a Abas.** Faixa/ponto na cor do ambiente da conexão da aba (`connectionMeta`). Quando o
+  - [x] **T3.5a Abas.** Faixa/ponto na cor do ambiente da conexão da aba (`connectionMeta`). Quando o
     mesmo `docName` está aberto em mais de uma conexão+namespace, o título ganha sufixo
     (`User.Foo.cls — DEV`): rótulo da raiz, senão o menor entre namespace / nome da conexão que
     distingue. Lógica pura em `utils/tabTitles.ts` (testado).
