@@ -1730,6 +1730,67 @@ button.update-pill-ready:hover {
   padding: 8px 10px;
 }
 
+.quick-open-bar {
+  display: flex;
+  gap: 6px;
+}
+
+.quick-open-bar .quick-open-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scope-select {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-input);
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 4px;
+  padding: 4px 6px;
+  max-width: 180px;
+}
+
+.search-panel-bar .scope-select {
+  flex: 1 1 100%;
+  max-width: none;
+}
+
+.quick-open-note {
+  font-size: 11px;
+  opacity: 0.75;
+  padding: 0 4px;
+}
+
+.quick-open-list li.quick-open-entry {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.quick-open-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-open-hint {
+  flex: 0 0 auto;
+  opacity: 0.55;
+  font-family: var(--sans);
+  font-size: 11px;
+}
+
+.search-result-root {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: none;
+  color: var(--text-h);
+  padding: 4px 0 2px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
 .quick-open-list {
   list-style: none;
   margin: 0;

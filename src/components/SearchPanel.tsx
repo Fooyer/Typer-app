@@ -1,8 +1,13 @@
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { Icon } from "./Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { groupMatchesByRoot, type ScopeValue } from "../utils/searchScope";
 
 export interface SearchMatch {
+  /** Root the match came from (opening it uses this connection + namespace). */
+  connectionId: string;
+  namespace: string;
+  rootLabel: string;
   docName: string;
   line: number;
   text: string;
@@ -21,8 +26,13 @@ export interface SearchPanelState {
   running: boolean;
   status: string;
   results: SearchMatch[];
-  onOpenResult: (docName: string, line: number) => void;
+  onOpenResult: (match: SearchMatch) => void;
   focusToken: number;
+  scope: ScopeValue;
+  scopeOptions: { value: ScopeValue; label: string }[];
+  onScopeChange: (scope: ScopeValue) => void;
+  /** True when the last search covered more than one root. */
+  showRootHeaders: boolean;
 }
 
 interface SearchPanelProps {
@@ -37,8 +47,12 @@ interface SearchPanelProps {
   running: boolean;
   status: string;
   results: SearchMatch[];
-  onOpenResult: (docName: string, line: number) => void;
+  onOpenResult: (match: SearchMatch) => void;
   focusToken: number;
+  scope: ScopeValue;
+  scopeOptions: { value: ScopeValue; label: string }[];
+  onScopeChange: (scope: ScopeValue) => void;
+  showRootHeaders: boolean;
   active: boolean;
 }
 
@@ -56,6 +70,10 @@ function SearchPanel({
   results,
   onOpenResult,
   focusToken,
+  scope,
+  scopeOptions,
+  onScopeChange,
+  showRootHeaders,
   active,
 }: SearchPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,30 +92,44 @@ function SearchPanel({
     setCollapsedDocs(new Set());
   }, [results]);
 
-  const groups = useMemo(() => {
-    const byDoc = new Map<string, SearchMatch[]>();
-    for (const match of results) {
-      const list = byDoc.get(match.docName);
-      if (list) list.push(match);
-      else byDoc.set(match.docName, [match]);
-    }
-    return Array.from(byDoc.entries()).map(([docName, matches]) => ({ docName, matches }));
-  }, [results]);
+  // Root groups (one header each when several roots were searched), each holding its file groups.
+  // File groups are keyed "<root>/<doc>" so the same document in two roots collapses independently.
+  const rootGroups = useMemo(
+    () =>
+      groupMatchesByRoot(results).map((root) => {
+        const byDoc = new Map<string, SearchMatch[]>();
+        for (const match of root.matches) {
+          const list = byDoc.get(match.docName);
+          if (list) list.push(match);
+          else byDoc.set(match.docName, [match]);
+        }
+        return {
+          ...root,
+          files: Array.from(byDoc.entries()).map(([docName, matches]) => ({
+            key: `${root.key}/${docName}`,
+            docName,
+            matches,
+          })),
+        };
+      }),
+    [results],
+  );
+  const groups = useMemo(() => rootGroups.flatMap((root) => root.files), [rootGroups]);
 
   const allCollapsed =
-    groups.length > 0 && groups.every((group) => collapsedDocs.has(group.docName));
+    groups.length > 0 && groups.every((group) => collapsedDocs.has(group.key));
 
-  function toggleGroup(docName: string) {
+  function toggleGroup(key: string) {
     setCollapsedDocs((prev) => {
       const next = new Set(prev);
-      if (next.has(docName)) next.delete(docName);
-      else next.add(docName);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   }
 
   function toggleAllGroups() {
-    setCollapsedDocs(allCollapsed ? new Set() : new Set(groups.map((group) => group.docName)));
+    setCollapsedDocs(allCollapsed ? new Set() : new Set(groups.map((group) => group.key)));
   }
 
   return (
@@ -108,8 +140,20 @@ function SearchPanel({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => event.key === "Enter" && onSearch()}
-          placeholder="Pesquisar em todos os arquivos do namespace atual…"
+          placeholder="Pesquisar nos arquivos do escopo…"
         />
+        <select
+          className="scope-select"
+          value={scope}
+          onChange={(event) => onScopeChange(event.target.value as ScopeValue)}
+          title="Escopo da pesquisa: raiz atual, todas as raízes do workspace ou uma raiz específica"
+        >
+          {scopeOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
         <input
           className="search-mask-input"
           value={mask}
@@ -157,6 +201,7 @@ function SearchPanel({
           <table className="search-classic-table">
             <thead>
               <tr>
+                {showRootHeaders && <th>Raiz</th>}
                 <th>Rotina</th>
                 <th>Linha</th>
                 <th>Código</th>
@@ -165,9 +210,10 @@ function SearchPanel({
             <tbody>
               {results.map((match, index) => (
                 <tr
-                  key={`${match.docName}:${match.line}:${index}`}
-                  onClick={() => onOpenResult(match.docName, match.line)}
+                  key={`${match.connectionId}|${match.namespace}|${match.docName}:${match.line}:${index}`}
+                  onClick={() => onOpenResult(match)}
                 >
+                  {showRootHeaders && <td className="search-classic-doc">{match.rootLabel}</td>}
                   <td className="search-classic-doc">{match.docName}</td>
                   <td className="search-classic-line">{match.line}</td>
                   <td className="search-classic-text">{match.text.trim()}</td>
@@ -178,32 +224,42 @@ function SearchPanel({
         </div>
       ) : (
         <div className="search-panel-results">
-          {groups.map((group) => {
-            const collapsed = collapsedDocs.has(group.docName);
-            return (
-              <div key={group.docName} className="search-result-group">
-                <div className="search-result-file" onClick={() => toggleGroup(group.docName)}>
-                  <span className="search-result-chevron">
-                    <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
-                  </span>
-                  <Icon icon={FileText} size={14} />{" "}
-                  {group.docName}{" "}
-                  <span className="search-result-count">({group.matches.length})</span>
+          {rootGroups.map((root) => (
+            <div key={root.key} className="search-result-root-group">
+              {showRootHeaders && (
+                <div className="search-result-root" title={root.rootLabel}>
+                  {root.rootLabel}{" "}
+                  <span className="search-result-count">({root.matches.length})</span>
                 </div>
-                {!collapsed &&
-                  group.matches.map((match) => (
-                    <div
-                      key={match.line}
-                      className="search-result-line"
-                      onClick={() => onOpenResult(match.docName, match.line)}
-                    >
-                      <span className="search-result-lineno">{match.line}</span>
-                      <span className="search-result-text">{match.text.trim()}</span>
+              )}
+              {root.files.map((group) => {
+                const collapsed = collapsedDocs.has(group.key);
+                return (
+                  <div key={group.key} className="search-result-group">
+                    <div className="search-result-file" onClick={() => toggleGroup(group.key)}>
+                      <span className="search-result-chevron">
+                        <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
+                      </span>
+                      <Icon icon={FileText} size={14} />{" "}
+                      {group.docName}{" "}
+                      <span className="search-result-count">({group.matches.length})</span>
                     </div>
-                  ))}
-              </div>
-            );
-          })}
+                    {!collapsed &&
+                      group.matches.map((match, index) => (
+                        <div
+                          key={`${match.line}:${index}`}
+                          className="search-result-line"
+                          onClick={() => onOpenResult(match)}
+                        >
+                          <span className="search-result-lineno">{match.line}</span>
+                          <span className="search-result-text">{match.text.trim()}</span>
+                        </div>
+                      ))}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ConnectionEnvDot } from "./components/EnvTag";
 import { computeTabTitles } from "./utils/tabTitles";
 import { activeWorkspace, useWorkspaces } from "./utils/workspaces";
@@ -41,6 +41,16 @@ import { nextSidebarState, type ActivityView } from "./utils/activityView";
 import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import type { SearchMatch } from "./components/SearchPanel";
+import {
+  SEARCH_SCOPE_KEY,
+  normalizeScope,
+  readStoredScope,
+  resolveScope,
+  rootLabelFor,
+  saveStoredScope,
+  scopeOptions as buildScopeOptions,
+  type ScopeValue,
+} from "./utils/searchScope";
 import SettingsModal from "./components/SettingsModal";
 import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
 import AboutModal from "./components/AboutModal";
@@ -74,7 +84,6 @@ import {
 import { loadThemePreference, saveThemePreference } from "./utils/themePreference";
 import { findMethodLine, setClassReferenceOpener } from "./monaco/classReferenceNavigation";
 import { parseSuperclasses } from "./monaco/objectscriptTypeResolver";
-import { getKnownClasses } from "./monaco/classIndex";
 import { setClassMemberProvider, type ClassMember } from "./monaco/classMembers";
 import { setTypeParameterProvider } from "./monaco/typeParameters";
 import type { ConnectionProfile, StudioMenu, StudioUserAction, UpdaterStatus } from "./platform/types";
@@ -201,7 +210,10 @@ function App() {
   const [searchStatus, setSearchStatus] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
-  const searchScopeRef = useRef<{ connectionId: string; namespace: string } | null>(null);
+  const [searchScopeRaw, setSearchScopeRaw] = useState<ScopeValue>(() =>
+    readStoredScope(SEARCH_SCOPE_KEY),
+  );
+  const [searchRootCount, setSearchRootCount] = useState(1);
   const searchTokenRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
@@ -258,6 +270,19 @@ function App() {
       },
     });
   }, [tabs, workspaceState, connectionProfiles]);
+
+  // Scope (current / all / one root) of Quick Open and Find in Files, over the active workspace.
+  const scopeRoots = useMemo(() => activeWorkspace(workspaceState)?.roots ?? [], [workspaceState]);
+  const scopeLabelOf = useCallback(
+    (connectionId: string, namespace: string) =>
+      rootLabelFor(connectionId, namespace, scopeRoots, connectionProfiles),
+    [scopeRoots, connectionProfiles],
+  );
+  const searchScope = normalizeScope(searchScopeRaw, scopeRoots);
+  const searchScopeOptions = useMemo(
+    () => buildScopeOptions(scopeRoots, scopeLabelOf),
+    [scopeRoots, scopeLabelOf],
+  );
 
   // Server context for actions that need one (open class, find-in-files, ...). Normally the active
   // tab points at a connection, but the Welcome tab doesn't — there we fall back to whatever server
@@ -710,9 +735,13 @@ function App() {
     }
   }
 
-  async function openClassByName(className: string, methodName?: string) {
+  async function openClassByName(
+    className: string,
+    methodName?: string,
+    target?: { connectionId: string; namespace: string },
+  ) {
     if (!hasElectronAPI) return;
-    const context = getActiveServerContext();
+    const context = target ?? getActiveServerContext();
     if (!context?.connectionId || !context.namespace) {
       appendLog(
         `Não é possível abrir "${className}": nenhum servidor conectado. Use Conexões à esquerda para conectar.`,
@@ -778,10 +807,7 @@ function App() {
     }
   }
 
-  async function openSearchResult(docName: string, line: number) {
-    const scope = searchScopeRef.current;
-    if (!scope) return;
-    const { connectionId, namespace } = scope;
+  async function openSearchResult({ connectionId, namespace, docName, line }: SearchMatch) {
     const existing = tabs.find(
       (tab) =>
         tab.connectionId === connectionId && tab.namespace === namespace && tab.docName === docName,
@@ -819,6 +845,7 @@ function App() {
   }
 
   const DEFAULT_SEARCH_MASK = "*.cls,*.int";
+  type RawMatch = Pick<SearchMatch, "docName" | "line" | "text">;
 
   // Tries IRIS's server-side full-text search first (Atelier API v2, IRIS 2023.1+): one request,
   // IRIS greps on its end and returns only matches. Servers older than v2 (or with the route
@@ -829,7 +856,7 @@ function App() {
     query: string,
     mask: string,
     token: number,
-  ): Promise<SearchMatch[] | null> {
+  ): Promise<RawMatch[] | null> {
     const documents = mask.trim() || DEFAULT_SEARCH_MASK;
     const results = await window.electronAPI.atelier.searchInFiles(
       connectionId,
@@ -838,7 +865,7 @@ function App() {
       documents,
     );
     if (searchTokenRef.current !== token) return null;
-    const matches: SearchMatch[] = [];
+    const matches: RawMatch[] = [];
     for (const entry of results) {
       // An explicit mask means the user chose exactly where to search — don't second-guess it by
       // hiding ENS/CSPX noise on top; only apply that default-noise filter when they didn't ask.
@@ -861,7 +888,7 @@ function App() {
     query: string,
     mask: string,
     token: number,
-  ): Promise<SearchMatch[] | null> {
+  ): Promise<RawMatch[] | null> {
     setSearchStatus(`Listando arquivos em ${namespace}…`);
     const docs = await window.electronAPI.atelier.listDocuments(connectionId, namespace);
     if (searchTokenRef.current !== token) return null;
@@ -870,7 +897,7 @@ function App() {
     );
     setSearchStatus(`Pesquisando "${query}" em ${targets.length} arquivo(s)…`);
     const needle = searchCaseSensitive ? query : query.toLowerCase();
-    const matches: SearchMatch[] = [];
+    const matches: RawMatch[] = [];
     let scanned = 0;
     await mapWithConcurrency(targets, 6, async (doc) => {
       if (searchTokenRef.current !== token) return;
@@ -898,46 +925,69 @@ function App() {
     return matches;
   }
 
+  /** Searches one root: server-side first, then the per-file download fallback. Null = cancelled. */
+  async function searchOneRoot(
+    connectionId: string,
+    namespace: string,
+    query: string,
+    mask: string,
+    token: number,
+  ): Promise<RawMatch[] | null> {
+    let matches: RawMatch[] | null = null;
+    try {
+      matches = await runFindInFilesViaServer(connectionId, namespace, query, mask, token);
+    } catch (serverSearchError) {
+      if (searchTokenRef.current !== token) return null;
+      appendLog(
+        `Busca server-side (v2/action/search) indisponível: ${(serverSearchError as Error).message}. Usando download por arquivo.`,
+        "info",
+      );
+    }
+    if (searchTokenRef.current !== token) return null;
+    if (!matches) matches = await runFindInFilesByDownload(connectionId, namespace, query, mask, token);
+    return matches;
+  }
+
   async function runFindInFiles() {
     if (!hasElectronAPI) return;
-    const context = getActiveServerContext();
-    if (!context?.connectionId || !context.namespace) {
+    const targets = resolveScope(searchScope, scopeRoots, getActiveServerContext(), scopeLabelOf);
+    if (targets.length === 0) {
       setSearchStatus("Conecte-se a um servidor para pesquisar em todos os arquivos.");
       return;
     }
     const query = searchQuery.trim();
     if (!query) return;
-    const { connectionId, namespace } = context;
     const token = ++searchTokenRef.current;
-    searchScopeRef.current = { connectionId, namespace };
     setSearchRunning(true);
     setSearchResults([]);
-    setSearchStatus(`Pesquisando "${query}" em ${namespace}…`);
+    setSearchRootCount(targets.length);
     const mask = searchMask;
     try {
-      let matches: SearchMatch[] | null = null;
-      try {
-        matches = await runFindInFilesViaServer(connectionId, namespace, query, mask, token);
-      } catch (serverSearchError) {
-        if (searchTokenRef.current !== token) return;
-        appendLog(
-          `Busca server-side (v2/action/search) indisponível: ${(serverSearchError as Error).message}. Usando download por arquivo.`,
-          "info",
-        );
+      const all: SearchMatch[] = [];
+      const failed: string[] = [];
+      for (const target of targets) {
+        const { connectionId, namespace, label } = target;
+        setSearchStatus(`Pesquisando "${query}" em ${label}…`);
+        let found: RawMatch[] | null;
+        try {
+          found = await searchOneRoot(connectionId, namespace, query, mask, token);
+        } catch (error) {
+          if (searchTokenRef.current !== token) return;
+          if (targets.length === 1) throw error;
+          appendLog(`Erro na pesquisa em ${label}: ${(error as Error).message}`, "error");
+          failed.push(label);
+          continue;
+        }
+        if (!found || searchTokenRef.current !== token) return;
+        found.sort((a, b) => a.docName.localeCompare(b.docName) || a.line - b.line);
+        for (const m of found) all.push({ ...m, connectionId, namespace, rootLabel: label });
       }
-      if (searchTokenRef.current !== token) return;
-      if (!matches) {
-        matches = await runFindInFilesByDownload(connectionId, namespace, query, mask, token);
-      }
-      if (!matches || searchTokenRef.current !== token) return;
-      matches.sort((a, b) => a.docName.localeCompare(b.docName) || a.line - b.line);
-      setSearchResults(matches);
-      const fileCount = new Set(matches.map((m) => m.docName)).size;
-      setSearchStatus(
-        matches.length
-          ? `${matches.length} ocorrência(s) em ${fileCount} arquivo(s).`
-          : "Nenhuma ocorrência encontrada.",
-      );
+      setSearchResults(all);
+      const fileCount = new Set(all.map((m) => `${m.connectionId}|${m.namespace}|${m.docName}`)).size;
+      const base = all.length
+        ? `${all.length} ocorrência(s) em ${fileCount} arquivo(s).`
+        : "Nenhuma ocorrência encontrada.";
+      setSearchStatus(failed.length ? `${base} Falha em: ${failed.join(", ")}.` : base);
     } catch (error) {
       if (searchTokenRef.current === token)
         setSearchStatus(`Erro na pesquisa: ${(error as Error).message}`);
@@ -2190,8 +2240,15 @@ function App() {
                   running={searchRunning}
                   status={searchStatus}
                   results={searchResults}
-                  onOpenResult={(docName, line) => void openSearchResult(docName, line)}
+                  onOpenResult={(match) => void openSearchResult(match)}
                   focusToken={searchFocusToken}
+                  scope={searchScope}
+                  scopeOptions={searchScopeOptions}
+                  onScopeChange={(value) => {
+                    setSearchScopeRaw(value);
+                    saveStoredScope(SEARCH_SCOPE_KEY, value);
+                  }}
+                  showRootHeaders={searchRootCount > 1}
                   active={activeView === "search"}
                 />
               </div>
@@ -2580,10 +2637,12 @@ function App() {
 
       {quickOpenOpen && (
         <QuickOpenClassModal
-          classNames={getKnownClasses()}
-          onOpen={(className) => {
+          roots={scopeRoots}
+          activeContext={getActiveServerContext()}
+          labelOf={scopeLabelOf}
+          onOpen={(entry) => {
             setQuickOpenOpen(false);
-            void openClassByName(className);
+            void openClassByName(entry.className, undefined, entry);
           }}
           onClose={() => setQuickOpenOpen(false)}
           onSwitchToCommands={(rest) => {

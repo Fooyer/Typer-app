@@ -175,7 +175,7 @@ cada fase.
     mesmo `docName` está aberto em mais de uma conexão+namespace, o título ganha sufixo
     (`User.Foo.cls — DEV`): rótulo da raiz, senão o menor entre namespace / nome da conexão que
     distingue. Lógica pura em `utils/tabTitles.ts` (testado).
-  - [ ] **T3.5b Escopo no Quick Open e na Busca.** Seletor "Raiz atual / Todas as raízes / <raiz>".
+  - [x] **T3.5b Escopo no Quick Open e na Busca.** Seletor "Raiz atual / Todas as raízes / <raiz>".
     Quick Open lista classes por raiz (índice de classes por fonte) e abre na raiz escolhida; a
     Busca roda em cada raiz do escopo e agrupa resultados por raiz; abrir resultado usa a raiz dele.
   - [ ] **T3.5c SQL, API Tester e Agente.** Usam a raiz da aba ativa; sem raiz na aba ativa e com

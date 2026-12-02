@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearKnownClassesFor, getKnownClasses, setKnownClassesFor } from "./classIndex";
+import {
+  classSourceKey,
+  clearKnownClassesFor,
+  getKnownClasses,
+  getKnownClassesBySource,
+  setKnownClassesFor,
+} from "./classIndex";
 
 describe("classIndex", () => {
   beforeEach(() => {
@@ -28,6 +34,19 @@ describe("classIndex", () => {
     setKnownClassesFor("b", ["Y.Two"]);
     clearKnownClassesFor("a");
     expect(getKnownClasses()).toEqual(["Y.Two"]);
+  });
+
+  it("exposes the classes per source, without the cleared ones", () => {
+    setKnownClassesFor("a", ["X.One"]);
+    setKnownClassesFor("b", ["X.One", "Y.Two"]);
+    clearKnownClassesFor("b");
+    const bySource = getKnownClassesBySource();
+    expect([...bySource.keys()]).toEqual(["a"]);
+    expect(bySource.get("a")).toEqual(["X.One"]);
+  });
+
+  it("builds the source key from connection and namespace", () => {
+    expect(classSourceKey("c1", "USER")).toBe("c1|USER");
   });
 
   it("returns a stable array while nothing changes", () => {

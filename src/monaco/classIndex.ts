@@ -15,6 +15,16 @@ export function clearKnownClassesFor(sourceKey: string): void {
   if (sources.delete(sourceKey)) union = null;
 }
 
+/** Key of one root's contribution (connection + namespace). */
+export function classSourceKey(connectionId: string, namespace: string): string {
+  return `${connectionId}|${namespace}`;
+}
+
+/** Classes per source (only roots whose documents were listed). The map is a copy. */
+export function getKnownClassesBySource(): Map<string, string[]> {
+  return new Map(sources);
+}
+
 export function getKnownClasses(): string[] {
   if (!union) {
     const all = new Set<string>();

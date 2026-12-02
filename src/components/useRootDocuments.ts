@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AtelierDocNameEntry } from "../platform/types";
 import type { LogLevel } from "./OutputPanel";
-import { clearKnownClassesFor, setKnownClassesFor } from "../monaco/classIndex";
+import { classSourceKey, clearKnownClassesFor, setKnownClassesFor } from "../monaco/classIndex";
 import { classIndexNames } from "../utils/rootDocuments";
 
 export interface RootDocuments {
@@ -43,7 +43,7 @@ export function useRootDocuments(
       if (request !== requestRef.current) return;
       setDocuments(docs);
       setError(null);
-      const sourceKey = `${connectionId}|${namespace}`;
+      const sourceKey = classSourceKey(connectionId, namespace);
       if (indexKeyRef.current === sourceKey) setKnownClassesFor(sourceKey, classIndexNames(docs));
       log(
         docs.length
@@ -64,7 +64,7 @@ export function useRootDocuments(
   // This root's contribution to the editor's class index goes away with the root (or its namespace).
   // `indexKeyRef` is set only while mounted, so a load finishing after the cleanup can't re-add them.
   useEffect(() => {
-    const sourceKey = `${connectionId}|${namespace}`;
+    const sourceKey = classSourceKey(connectionId, namespace);
     indexKeyRef.current = sourceKey;
     return () => {
       indexKeyRef.current = null;
