@@ -65,7 +65,7 @@ cada fase.
 
 ## Fase 2: barra de título, comandos e status
 
-- [ ] **T2.1 Registro de comandos + paleta.** `src/commands/registry.ts` com
+- [x] **T2.1 Registro de comandos + paleta.** `src/commands/registry.ts` com
   `{ id, title, category, shortcut?, when?, run }`; atalhos globais saem do `useEffect` do
   `App.tsx` para um despachante único. Paleta (Ctrl+Shift+P) com busca fuzzy (`utils/fuzzy.ts`,
   testado). Menus montados a partir do registro. Novo menu **Editar** (desfazer, refazer,
@@ -102,7 +102,7 @@ cada fase.
     ↑/↓/Enter/Esc; últimos 5 usados no topo com a busca vazia (`localStorage`). Reaproveitar o estilo
     do `QuickOpenClassModal`.
     *Aceite:* todo comando do registro aparece e executa; foco volta ao editor ao fechar.
-  - [ ] **T2.1d Menus Editar e Ajuda + reorganização.** `CodeEditorHandle.runAction(id)` (via
+  - [x] **T2.1d Menus Editar e Ajuda + reorganização.** `CodeEditorHandle.runAction(id)` (via
     `editor.trigger`): desfazer, refazer, localizar (`actions.find`), substituir
     (`editor.action.startFindReplaceAction`), ir para linha (`editor.action.gotoLine`), todos com
     `global:false` e `when` = aba de código ativa. **Ajuda:** Atalhos de teclado (modal gerado do

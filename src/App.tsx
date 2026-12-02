@@ -15,6 +15,8 @@ import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import type { SearchMatch } from "./components/SearchPanel";
 import SettingsModal from "./components/SettingsModal";
+import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
+import AboutModal from "./components/AboutModal";
 import SqlRunner from "./components/SqlRunner";
 import StudioDialogModal, { type StudioDialogRequest } from "./components/StudioDialogModal";
 import WelcomePanel from "./components/WelcomePanel";
@@ -139,6 +141,8 @@ function App() {
   );
   const [accentOverride, setAccentOverride] = useState<string | null>(() => loadAccentOverride());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [studioMenus, setStudioMenus] = useState<StudioMenu[]>([]);
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
@@ -1651,8 +1655,46 @@ function App() {
     {
       id: "view.settings",
       title: "Configurações…",
-      category: "Ver",
+      category: "Preferências",
       run: () => setSettingsOpen(true),
+    },
+    ...(
+      [
+        ["edit.undo", "Desfazer", "Ctrl+Z", "undo"],
+        ["edit.redo", "Refazer", "Ctrl+Y", "redo"],
+        ["edit.find", "Localizar", "Ctrl+F", "actions.find"],
+        ["edit.replace", "Substituir", "Ctrl+H", "editor.action.startFindReplaceAction"],
+        ["edit.gotoLine", "Ir para Linha…", "Ctrl+G", "editor.action.gotoLine"],
+      ] as const
+    ).map(
+      ([id, title, shortcut, actionId]): Command => ({
+        id,
+        title,
+        category: "Editar",
+        shortcut,
+        global: false,
+        when: () => activeTab?.kind === "code",
+        run: () => codeEditorRef.current?.runAction(actionId),
+      }),
+    ),
+    {
+      id: "help.shortcuts",
+      title: "Atalhos de Teclado",
+      category: "Ajuda",
+      run: () => setShortcutsOpen(true),
+    },
+    {
+      id: "help.checkUpdates",
+      title: "Verificar Atualizações",
+      category: "Ajuda",
+      when: () => hasElectronAPI,
+      run: () => void window.electronAPI.updater.check(),
+    },
+    {
+      id: "help.about",
+      title: "Sobre o Typer",
+      category: "Ajuda",
+      run: () => setAboutOpen(true),
     },
     {
       id: "agent.open",
@@ -1702,7 +1744,33 @@ function App() {
   const menuLayout: MenuLayout[] = [
     {
       label: "Arquivo",
-      items: ["file.open", "file.save", "file.exportXml", "file.apiTester", "file.importTheme"],
+      items: [
+        "file.open",
+        "file.save",
+        "-",
+        "file.exportXml",
+        "file.apiTester",
+        "-",
+        {
+          label: "Preferências",
+          submenu: [
+            "view.settings",
+            {
+              label: "Tema",
+              submenu: themes.map((theme) => ({
+                label: theme.label,
+                checked: theme.id === themeId,
+                onSelect: () => selectTheme(theme.id),
+              })),
+            },
+            "file.importTheme",
+          ],
+        },
+      ],
+    },
+    {
+      label: "Editar",
+      items: ["edit.undo", "edit.redo", "-", "edit.find", "edit.replace", "edit.gotoLine"],
     },
     {
       label: "Ver",
@@ -1712,41 +1780,36 @@ function App() {
         "view.connections",
         "view.output",
         "view.revealInExplorer",
+        "-",
         "view.findInFiles",
         "view.sql",
-        {
-          label: "Tema",
-          submenu: themes.map((theme) => ({
-            label: theme.label,
-            checked: theme.id === themeId,
-            onSelect: () => selectTheme(theme.id),
-          })),
-        },
-        "view.settings",
       ],
     },
     { label: "Agente", items: ["agent.open"] },
   ];
 
-  const menus: MenuDef[] = [
-    ...buildMenus(menuLayout, commands),
-    ...studioMenus
-      .filter((menu) => menu.items.length > 0)
-      .map((menu) => ({
-        label: menu.name,
-        items: menu.items
-          .filter((item) => Number(item.separator) !== 1)
-          .map((item) => ({
-            label: item.name,
-            // Confirmed real (not cosmetic): clicking with enabled=0 returns a literal action=0
-            // no-op from the server, so respecting this flag is correct.
-            disabled: Number(item.enabled) === 0,
-            // The server resolves actions by a composite "menuId,itemId" string, not the bare item id
-            // (confirmed from vscode-objectscript's prepareMenuItems: `id: `${sub.id},${el.id}``).
-            onSelect: () => void runStudioAction(`${menu.id},${item.id}`),
-          })),
-      })),
-  ];
+  const studioSubmenus = studioMenus
+    .filter((menu) => menu.items.length > 0)
+    .map((menu) => ({
+      label: menu.name,
+      submenu: menu.items
+        .filter((item) => Number(item.separator) !== 1)
+        .map((item) => ({
+          label: item.name,
+          // Confirmed real (not cosmetic): clicking with enabled=0 returns a literal action=0
+          // no-op from the server, so respecting this flag is correct.
+          disabled: Number(item.enabled) === 0,
+          // The server resolves actions by a composite "menuId,itemId" string, not the bare item id
+          // (confirmed from vscode-objectscript's prepareMenuItems: `id: `${sub.id},${el.id}``).
+          onSelect: () => void runStudioAction(`${menu.id},${item.id}`),
+        })),
+    }));
+  if (studioSubmenus.length > 0) {
+    menuLayout.push({ label: "Controle de Código", items: studioSubmenus });
+  }
+  menuLayout.push({ label: "Ajuda", items: ["help.shortcuts", "help.checkUpdates", "-", "help.about"] });
+
+  const menus: MenuDef[] = buildMenus(menuLayout, commands);
 
   return (
     <>
@@ -2215,6 +2278,11 @@ function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+
+      {shortcutsOpen && (
+        <KeyboardShortcutsModal commands={commands} onClose={() => setShortcutsOpen(false)} />
+      )}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 

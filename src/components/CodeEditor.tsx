@@ -38,6 +38,7 @@ export interface CodeEditorHandle {
   insertTextAtCursor: (text: string) => void;
   setTabContent: (tabId: string, content: string) => void;
   revealLine: (tabId: string, line: number) => void;
+  runAction: (actionId: string) => void;
 }
 
 const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
@@ -238,6 +239,12 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEd
     setTabContent: (tabId: string, content: string) => {
       const model = modelsRef.current.get(tabId);
       if (model && model.getValue() !== content) model.setValue(content);
+    },
+    runAction: (actionId: string) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      editor.trigger("menu", actionId, null);
     },
     revealLine: (tabId: string, line: number) => {
       const editor = editorRef.current;
