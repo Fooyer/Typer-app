@@ -97,7 +97,7 @@ cada fase.
     `buildMenus`. Menus do servidor (Studio) continuam dinâmicos, anexados depois.
     *Aceite:* mesmos menus, rótulos e atalhos de antes; nenhum `keydown` de atalho global restante em
     `App.tsx`; checagem manual de Ctrl+S/W/Tab com o foco no Monaco.
-  - [ ] **T2.1c Paleta de comandos.** `CommandPalette.tsx` (Ctrl+Shift+P e F1): lista os comandos com
+  - [x] **T2.1c Paleta de comandos.** `CommandPalette.tsx` (Ctrl+Shift+P e F1): lista os comandos com
     `when()` verdadeiro, ordenados por `fuzzyScore`, mostra categoria, atalho e trecho destacado;
     ↑/↓/Enter/Esc; últimos 5 usados no topo com a busca vazia (`localStorage`). Reaproveitar o estilo
     do `QuickOpenClassModal`.

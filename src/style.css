@@ -4221,3 +4221,32 @@ button.update-pill-ready:hover {
 .connection-test-result.error {
   color: var(--color-error);
 }
+
+.command-palette {
+  width: 560px;
+}
+
+.palette-overlay {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+
+.command-palette .quick-open-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: inherit;
+}
+
+.palette-title mark {
+  background: none;
+  color: var(--accent, #4fc1ff);
+  font-weight: 600;
+}
+
+.palette-shortcut {
+  opacity: 0.7;
+  font-size: 11px;
+  font-family: var(--mono);
+  white-space: nowrap;
+}

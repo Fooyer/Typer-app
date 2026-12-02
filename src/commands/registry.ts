@@ -10,6 +10,8 @@ export interface Command {
   global?: boolean;
   when?: () => boolean;
   checked?: () => boolean;
+  /** Excluded from the command palette (e.g. alias shortcuts). */
+  hidden?: boolean;
   run: () => void;
 }
 

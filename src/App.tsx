@@ -11,6 +11,7 @@ import MenuBar, { type MenuDef } from "./components/MenuBar";
 import { buildMenus, type Command, type MenuLayout } from "./commands/registry";
 import { useCommandDispatcher } from "./commands/useCommandDispatcher";
 import OutputPanel, { type LogLevel, type LogLine, type OutputTab } from "./components/OutputPanel";
+import CommandPalette from "./components/CommandPalette";
 import QuickOpenClassModal from "./components/QuickOpenClassModal";
 import type { SearchMatch } from "./components/SearchPanel";
 import SettingsModal from "./components/SettingsModal";
@@ -141,6 +142,7 @@ function App() {
   const [studioMenus, setStudioMenus] = useState<StudioMenu[]>([]);
   const [studioDialog, setStudioDialog] = useState<StudioDialogRequest | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [outputTab, setOutputTab] = useState<OutputTab>("log");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMask, setSearchMask] = useState("");
@@ -1630,6 +1632,21 @@ function App() {
       shortcut: "Ctrl+Shift+F",
       run: openFindInFiles,
     },
+    {
+      id: "palette.show",
+      title: "Mostrar todos os comandos",
+      category: "Ver",
+      shortcut: "Ctrl+Shift+P",
+      run: () => setPaletteOpen(true),
+    },
+    {
+      id: "palette.showF1",
+      title: "Mostrar todos os comandos",
+      category: "Ver",
+      shortcut: "F1",
+      hidden: true,
+      run: () => setPaletteOpen(true),
+    },
     { id: "view.sql", title: "Consulta SQL…", category: "Ver", run: openSqlTab },
     {
       id: "view.settings",
@@ -1690,6 +1707,8 @@ function App() {
     {
       label: "Ver",
       items: [
+        "palette.show",
+        "-",
         "view.connections",
         "view.output",
         "view.revealInExplorer",
@@ -2196,6 +2215,8 @@ function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 
       {quickOpenOpen && (
         <QuickOpenClassModal
