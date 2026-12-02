@@ -128,7 +128,7 @@ cada fase.
 - [x] **T3.1 Ambiente da conexão.** `utils/connectionMeta.ts` (testado): `{ environment, color? }`
   por `connectionId`. Campo no formulário; tag colorida na lista de servidores, no chip da barra de
   título e na barra de status. Limpar metadado ao excluir a conexão.
-- [ ] **T3.2 Modelo de workspace.** `utils/workspaces.ts` (testado): CRUD de workspaces e raízes,
+- [x] **T3.2 Modelo de workspace.** `utils/workspaces.ts` (testado): CRUD de workspaces e raízes,
   workspace ativo, migração (sem workspace salvo → cria "Padrão" vazio; se houver última conexão
   da sessão, adiciona como raiz). Remover raízes de conexões excluídas.
 - [ ] **T3.3 Explorador multi-root.** Refatorar `ConnectionsPanel` → explorador de workspace:
