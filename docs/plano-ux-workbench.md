@@ -301,7 +301,7 @@ A ordem é obrigatória, no template e no prompt do agente:
   `AgentPanel`): o usuário revisa e envia. O prompt pede para listar o namespace, ler uma amostra
   representativa por pacote e escrever os 3 arquivos de `projeto/`, marcando como "a confirmar" o
   que foi inferido e não lido.
-- [ ] **T6.4 Prompt do agente.** Reescrever a seção 2 de `agents_instructions`: hierarquia (ler
+- [x] **T6.4 Prompt do agente.** Reescrever a seção 2 de `agents_instructions`: hierarquia (ler
   sempre `projeto/`; ler a pasta da funcionalidade em que está trabalhando; não ler todas as
   funcionalidades, por custo), a ordem de TDD acima, onde registrar padrões de código
   (`projeto/constituicao.md` ou `arquitetura.md`), e o roteiro de geração inicial.
