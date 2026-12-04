@@ -273,6 +273,7 @@ function contextBridgeShim(): void {
       read: (filePath) => call<string>("specs_read", { filePath }),
       write: (filePath, content) => call<void>("specs_write", { filePath, content }),
       create: (dir, name) => call<string>("specs_create", { dir, name }),
+      createFeature: (dir, name) => call<string>("specs_create_feature", { dir, name }),
       delete: (filePath) => call<void>("specs_delete", { filePath }),
       seedSddTemplate: (dir) => call<void>("specs_seed_sdd_template", { dir }),
       rename: (filePath, newName) => call<string>("specs_rename", { filePath, newName }),

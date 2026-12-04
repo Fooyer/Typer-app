@@ -290,7 +290,7 @@ A ordem é obrigatória, no template e no prompt do agente:
   `specs_create_feature(dir, nome)`: próximo número livre, slug, os 5 arquivos.
   *Testes:* `cargo test` para sanitização (`../x`, `C:\x`, `a/../../b`), listagem recursiva,
   numeração e slug, semente que não sobrescreve.
-- [ ] **T6.2 Painel agrupado (front).** `utils/specsTree.ts` (Vitest): agrupar entradas em
+- [x] **T6.2 Painel agrupado (front).** `utils/specsTree.ts` (Vitest): agrupar entradas em
   Projeto / Funcionalidades (uma pasta recolhível por funcionalidade) / Outros; detectar o
   marcador de modelo. `SpecsPanel`: árvore agrupada, ação "Nova funcionalidade…" (cria e abre o
   `spec.md`), "Criar template SDD" passa a semear `projeto/`. Shim e tipos de plataforma.

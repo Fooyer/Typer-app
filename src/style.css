@@ -3753,6 +3753,18 @@ button.update-pill-ready:hover {
   flex: 0 0 auto;
 }
 
+.specs-group-heading {
+  padding: 6px 4px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--text-sidebar);
+  user-select: none;
+}
+
+.specs-file-row-nested {
+  padding-left: 22px;
+}
+
 .connection-form {
   margin-bottom: 10px;
   border: 1px solid var(--border);
