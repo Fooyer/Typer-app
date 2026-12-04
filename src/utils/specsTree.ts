@@ -73,3 +73,19 @@ export function isTemplateUnfilled(content: string): boolean {
 export function needsProjectSpecs(projectFiles: { relPath: string; content: string }[]): boolean {
   return projectFiles.length === 0 || projectFiles.some((f) => isTemplateUnfilled(f.content));
 }
+
+export function buildProjectSpecsPrompt(namespace: string): string {
+  return [
+    `Leia o projeto do namespace ${namespace} e escreva as specs gerais iniciais.`,
+    "",
+    "1. Liste os documentos do namespace com `iris_list_documents`.",
+    "2. Leia uma amostra representativa de cada pacote relevante (classes principais, classes persistentes, REST/CSP, rotinas de entrada). Não leia tudo.",
+    "3. Escreva com `specs_write` os três arquivos, removendo a linha `" + TEMPLATE_MARKER + "`:",
+    "   - `projeto/visao-geral.md`",
+    "   - `projeto/arquitetura.md`",
+    "   - `projeto/constituicao.md`",
+    "4. Marque como \"(a confirmar)\" tudo o que você inferir sem ter lido o código que comprova, e cite os documentos que sustentam as afirmações principais.",
+    "5. Registre na constituição os padrões de código observados e mantenha a seção \"Definição de pronto\" com a regra de TDD.",
+    "6. No final, liste tudo o que ficou \"(a confirmar)\" e pergunte o que devo corrigir.",
+  ].join("\n");
+}

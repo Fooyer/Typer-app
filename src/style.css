@@ -5631,3 +5631,12 @@ button.status-update {
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   white-space: pre;
 }
+
+.specs-generate-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 8px;
+  opacity: 1;
+}

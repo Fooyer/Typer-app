@@ -5,6 +5,7 @@ import {
   groupSpecs,
   isTemplateUnfilled,
   needsProjectSpecs,
+  buildProjectSpecsPrompt,
 } from "./specsTree";
 
 const e = (relPath: string, modifiedAt = 0): SpecFileEntry => ({
@@ -110,5 +111,19 @@ describe("needsProjectSpecs", () => {
   });
   it("false when all filled", () => {
     expect(needsProjectSpecs([{ relPath: "projeto/a.md", content: "# ok" }])).toBe(false);
+  });
+});
+
+describe("buildProjectSpecsPrompt", () => {
+  it("mentions namespace, paths, tools and the uncertainty marker", () => {
+    const p = buildProjectSpecsPrompt("MEUNS");
+    expect(p).toContain("MEUNS");
+    expect(p).toContain("projeto/visao-geral.md");
+    expect(p).toContain("projeto/arquitetura.md");
+    expect(p).toContain("projeto/constituicao.md");
+    expect(p).toContain("(a confirmar)");
+    expect(p).toContain("iris_list_documents");
+    expect(p).toContain("specs_write");
+    expect(p).toContain(TEMPLATE_MARKER);
   });
 });

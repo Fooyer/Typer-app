@@ -53,6 +53,10 @@ interface AgentPanelProps {
   headerActions?: ReactNode;
   /** Opens a change proposed by the agent as a read-only diff in the main editor. */
   onOpenChange?: (change: { docName: string; original: string; modified: string; title?: string }) => void;
+  /** Text to pre-fill in the composer (never auto-sent). Applied each time `nonce` changes. */
+  draftPrompt?: { text: string; nonce: number };
+  /** Called once the draft was applied, so the caller can drop it and a remount won't refill it. */
+  onDraftConsumed?: () => void;
 }
 
 interface PendingWriteItem {
@@ -215,6 +219,8 @@ function AgentPanel({
   variant = "page",
   headerActions,
   onOpenChange,
+  draftPrompt,
+  onDraftConsumed,
 }: AgentPanelProps) {
   const isDock = variant === "dock";
   const [running, setRunning] = useState(false);
@@ -225,6 +231,18 @@ function AgentPanel({
     return () => onBusyChangeRef.current?.(false);
   }, [running]);
   const [prompt, setPrompt] = useState("");
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const lastDraftNonce = useRef<number | null>(null);
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
+  useEffect(() => {
+    if (!draftPrompt || lastDraftNonce.current === draftPrompt.nonce) return;
+    lastDraftNonce.current = draftPrompt.nonce;
+    if (promptRef.current.trim() === "") setPrompt(draftPrompt.text);
+    composerRef.current?.focus();
+    onDraftConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftPrompt]);
   // The conversation itself (user + assistant messages), chronological order — persisted per
   // connection+namespace (see chatHistory.ts) so closing/reopening this tab (or restarting the
   // app) restores the whole chat, not just the prompts.
@@ -1140,6 +1158,7 @@ function AgentPanel({
 
           <div className="agent-panel-composer">
             <textarea
+              ref={composerRef}
               className="ui-textarea"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}

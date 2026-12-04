@@ -294,7 +294,7 @@ A ordem é obrigatória, no template e no prompt do agente:
   Projeto / Funcionalidades (uma pasta recolhível por funcionalidade) / Outros; detectar o
   marcador de modelo. `SpecsPanel`: árvore agrupada, ação "Nova funcionalidade…" (cria e abre o
   `spec.md`), "Criar template SDD" passa a semear `projeto/`. Shim e tipos de plataforma.
-- [ ] **T6.3 Recomendar geração pela IA.** Quando `projeto/` não existe ou ainda tem o marcador,
+- [x] **T6.3 Recomendar geração pela IA.** Quando `projeto/` não existe ou ainda tem o marcador,
   o painel mostra um aviso "As specs gerais ainda estão vazias. Peça ao agente para ler o projeto e
   escrevê-las." com o botão **Gerar com o agente**, também no menu da pasta. O botão abre o agente
   da raiz com um prompt pronto **no campo de mensagem, sem enviar** (novo prop `draftPrompt` no

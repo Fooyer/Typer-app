@@ -207,6 +207,16 @@ function App() {
   // the dock was opened; the panel stays mounted while hidden only if a run is in flight.
   const [agentPosition, setAgentPosition] = useState<AgentPosition>(loadAgentPosition);
   const [dockRoot, setDockRoot] = useState(loadAgentDockRoot);
+  const [agentDraft, setAgentDraft] = useState<{
+    connectionId: string;
+    namespace: string;
+    text: string;
+    nonce: number;
+  } | null>(null);
+  const draftFor = (connectionId: string, namespace: string) =>
+    agentDraft && agentDraft.connectionId === connectionId && agentDraft.namespace === namespace
+      ? { text: agentDraft.text, nonce: agentDraft.nonce }
+      : undefined;
   const [agentDockOpen, setAgentDockOpen] = useState(
     () => loadAgentDockOpen() && loadAgentPosition() === "right" && loadAgentDockRoot() !== null,
   );
@@ -1383,6 +1393,11 @@ function App() {
       return;
     }
     openAgent(root.connectionId, root.namespace);
+  }
+
+  function openAgentWithDraft(connectionId: string, namespace: string, text: string) {
+    setAgentDraft({ connectionId, namespace, text, nonce: Date.now() });
+    openAgent(connectionId, namespace);
   }
 
   function openAgent(connectionId: string, namespace: string) {
@@ -2694,6 +2709,7 @@ function App() {
                 onOpenSpec={openSpecTab}
                 onSpecDeleted={handleSpecDeleted}
                 onSpecRenamed={handleSpecRenamed}
+                onGenerateSpecsWithAgent={openAgentWithDraft}
                 onContextChange={setServerContext}
                 activeDocument={
                   activeTab?.connectionId && activeTab.namespace && activeTab.docName
@@ -2995,6 +3011,8 @@ function App() {
                     namespace={tab.namespace!}
                     onLog={appendLog}
                     onDocumentSaved={handleAgentDocumentSaved}
+                    draftPrompt={draftFor(tab.connectionId!, tab.namespace!)}
+                    onDraftConsumed={() => setAgentDraft(null)}
                     onOpenChange={(change) =>
                       openAgentChange({ connectionId: tab.connectionId!, namespace: tab.namespace! }, change)
                     }
@@ -3045,6 +3063,8 @@ function App() {
                   connectionId={dockRoot.connectionId}
                   namespace={dockRoot.namespace}
                   variant="dock"
+                  draftPrompt={draftFor(dockRoot.connectionId, dockRoot.namespace)}
+                    onDraftConsumed={() => setAgentDraft(null)}
                   headerActions={
                     <>
                       {!dockBusy &&
