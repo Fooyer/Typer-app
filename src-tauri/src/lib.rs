@@ -52,6 +52,7 @@ pub fn run() {
             specs::specs_read,
             specs::specs_write,
             specs::specs_create,
+            specs::specs_create_feature,
             specs::specs_delete,
             specs::specs_seed_sdd_template,
             specs::specs_rename,

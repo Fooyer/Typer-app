@@ -9,7 +9,7 @@ use crate::atelier::{self, AtelierConnectionConfig};
 use crate::specs;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::mpsc::SyncSender;
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
@@ -278,29 +278,35 @@ async fn route(
     }
     if method == "GET" && path == "/specs" {
         let files = specs::specs_list(session.specs_dir.clone())?;
-        let names: Vec<String> = files.into_iter().map(|f| f.name).collect();
+        let names: Vec<String> = files.into_iter().map(|f| f.rel_path).collect();
         return Ok((200, serde_json::to_value(names).unwrap()));
     }
     if method == "GET" && path.starts_with("/specs/") {
         let name = urlencoding::decode(&path["/specs/".len()..]).map_err(|e| e.to_string())?.into_owned();
-        if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
-            return Ok((400, serde_json::json!({ "error": "Nome de spec inválido." })));
-        }
-        let file_path = PathBuf::from(&session.specs_dir).join(&name);
+        let file_path = match specs::resolve_spec_path(Path::new(&session.specs_dir), &name) {
+            Ok(p) => p,
+            Err(_) => return Ok((400, serde_json::json!({ "error": "Nome de spec inválido." }))),
+        };
         let content = specs::specs_read(file_path.to_string_lossy().into_owned())?;
         return Ok((200, serde_json::json!({ "content": content })));
     }
     if method == "POST" && path.starts_with("/specs/") {
         let name = urlencoding::decode(&path["/specs/".len()..]).map_err(|e| e.to_string())?.into_owned();
-        if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
-            return Ok((400, serde_json::json!({ "error": "Nome de spec inválido." })));
-        }
+        let file_path = match specs::resolve_spec_path(Path::new(&session.specs_dir), &name) {
+            Ok(p) => p,
+            Err(_) => return Ok((400, serde_json::json!({ "error": "Nome de spec inválido." }))),
+        };
         let parsed: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
         let content = parsed.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let file_name = specs::resolve_spec_file_name(&name)?;
-        let file_path = PathBuf::from(&session.specs_dir).join(&file_name);
+        if let Some(parent) = file_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
         specs::specs_write(file_path.to_string_lossy().into_owned(), content)?;
-        return Ok((200, serde_json::json!({ "name": file_name })));
+        let rel = file_path
+            .strip_prefix(&session.specs_dir)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or(name);
+        return Ok((200, serde_json::json!({ "name": rel })));
     }
     if method == "GET" && path == "/search" {
         let query_param = form_query(query).get("q").cloned().unwrap_or_default();

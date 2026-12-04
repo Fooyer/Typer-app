@@ -127,7 +127,7 @@ fn specs_tools() -> Value {
     json!([
         {
             "name": "list",
-            "description": "Lista os arquivos .md da aba 'Specs' deste projeto — planos, notas e \
+            "description": "Lista os caminhos relativos (ex: 'projeto/constituicao.md', 'funcionalidades/001-login/spec.md') dos arquivos .md da aba 'Specs' deste projeto — planos, notas e \
                 especificações que o usuário escreveu sobre o que construir. NÃO tem relação com as \
                 classes/rotinas do namespace IRIS (essas usam as ferramentas 'iris_*'); são arquivos locais \
                 completamente separados.",
@@ -135,12 +135,12 @@ fn specs_tools() -> Value {
         },
         {
             "name": "read",
-            "description": "Lê o conteúdo de um arquivo .md da aba 'Specs' pelo nome (ex: 'plano.md'). No \
+            "description": "Lê o conteúdo de um arquivo .md da aba 'Specs' pelo caminho relativo à pasta de specs (ex: 'projeto/constituicao.md' ou 'funcionalidades/001-login/spec.md'). No \
                 início de uma conversa, leia todas as specs listadas, uma por vez; depois use conforme a \
                 necessidade ou quando o usuário mencionar alguma especificamente.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "name": { "type": "string", "description": "Nome do arquivo .md, ex: plano.md" } },
+                "properties": { "name": { "type": "string", "description": "Caminho relativo do arquivo .md, como retornado por 'list', ex: projeto/constituicao.md" } },
                 "required": ["name"],
             },
         },
@@ -155,7 +155,7 @@ fn specs_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "description": "Nome do arquivo .md, ex: plano.md (criado se não existir)" },
+                    "name": { "type": "string", "description": "Caminho relativo do arquivo .md, ex: projeto/constituicao.md ou funcionalidades/001-login/spec.md (criado, com as subpastas, se não existir)" },
                     "content": { "type": "string", "description": "Conteúdo completo do arquivo após a alteração" },
                 },
                 "required": ["name", "content"],

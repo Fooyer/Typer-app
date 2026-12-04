@@ -282,7 +282,7 @@ A ordem é obrigatória, no template e no prompt do agente:
 
 ### Tarefas
 
-- [ ] **T6.1 Backend de specs hierárquico (Rust).** `specs.rs`: `specs_list` recursivo (até
+- [x] **T6.1 Backend de specs hierárquico (Rust).** `specs.rs`: `specs_list` recursivo (até
   `funcionalidades/<pasta>/`), entrada ganha `relPath` (`projeto/constituicao.md`); nomes aceitam
   subpastas, rejeitando `..`, caminho absoluto e qualquer coisa fora da raiz (`resolve_spec_path`,
   usado também pela ponte do agente, que cria as subpastas ao gravar). Template novo de `projeto/`
