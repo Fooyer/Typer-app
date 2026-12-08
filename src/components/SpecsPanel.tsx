@@ -240,7 +240,6 @@ function SpecsPanel({
       title="Specs"
       collapsed={collapsed}
       onToggleCollapsed={onToggleCollapsed}
-      grow={false}
       actions={
         connectionId && namespace ? (
           <>

@@ -3824,24 +3824,6 @@ button.update-pill-ready:hover {
   background: var(--bg-button-hover);
 }
 
-.namespace-select {
-  display: flex;
-  flex-direction: row !important;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.namespace-select select {
-  flex: 1 1 auto;
-  font: inherit;
-  color: var(--text-input);
-  background: var(--bg-dropdown);
-  border: 1px solid var(--border-input);
-  border-radius: 4px;
-  padding: 3px 6px;
-}
-
 .documents-list > input {
   width: 100%;
   font: inherit;
@@ -3880,7 +3862,7 @@ button.update-pill-ready:hover {
 }
 
 /* The Explorador section body is a flex column so the file tree — the only part that can get large
-   — is the one flexible, independently-scrolling region; the namespace/filter/system-files controls
+   — is the one flexible, independently-scrolling region; the filter/system-files controls
    above it stay a fixed size and always stay in view instead of scrolling away with the list. */
 .documents-list {
   display: flex;
@@ -3889,7 +3871,6 @@ button.update-pill-ready:hover {
   min-height: 0;
 }
 
-.documents-list > .namespace-select,
 .documents-list > input,
 .documents-list > .explorer-toolbar {
   flex: 0 0 auto;

@@ -880,22 +880,6 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             </p>
           ) : (
             <div className="documents-list">
-              <label className="namespace-select">
-                Namespace
-                <select
-                  value={activeNamespace}
-                  onChange={(event) => changeNamespace(event.target.value)}
-                >
-                  {(activeNamespaces.includes(activeNamespace)
-                    ? activeNamespaces
-                    : [activeNamespace, ...activeNamespaces]
-                  ).map((namespace) => (
-                    <option key={namespace} value={namespace}>
-                      {namespace}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <ExplorerToolbar
                 filter={filter}
                 onFilterChange={setFilter}
