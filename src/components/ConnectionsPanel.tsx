@@ -77,6 +77,7 @@ interface ConnectionsPanelProps {
   onOpenSpec?: (path: string, name: string, content: string) => void;
   onSpecDeleted?: (specPath: string) => void;
   onSpecRenamed?: (oldPath: string, newPath: string, newName: string) => void;
+  onGenerateSpecsWithAgent?: (connectionId: string, namespace: string, prompt: string) => void;
   /** Document of the active editor tab; highlighted in the explorer when it belongs to the shown
    * connection and namespace. */
   activeDocument?: { connectionId: string; namespace: string; docName: string } | null;
@@ -145,6 +146,7 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
       onOpenSpec,
       onSpecDeleted,
       onSpecRenamed,
+      onGenerateSpecsWithAgent,
       activeDocument = null,
       onContextChange,
       view = "explorer",
@@ -878,22 +880,6 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
             </p>
           ) : (
             <div className="documents-list">
-              <label className="namespace-select">
-                Namespace
-                <select
-                  value={activeNamespace}
-                  onChange={(event) => changeNamespace(event.target.value)}
-                >
-                  {(activeNamespaces.includes(activeNamespace)
-                    ? activeNamespaces
-                    : [activeNamespace, ...activeNamespaces]
-                  ).map((namespace) => (
-                    <option key={namespace} value={namespace}>
-                      {namespace}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <ExplorerToolbar
                 filter={filter}
                 onFilterChange={setFilter}
@@ -933,6 +919,11 @@ const ConnectionsPanel = forwardRef<ConnectionsPanelHandle, ConnectionsPanelProp
           onOpenSpec={onOpenSpec ?? (() => {})}
           onSpecDeleted={onSpecDeleted}
           onSpecRenamed={onSpecRenamed}
+          onGenerateWithAgent={
+            onGenerateSpecsWithAgent && activeConnectionId && activeNamespace
+              ? (text) => onGenerateSpecsWithAgent(activeConnectionId, activeNamespace, text)
+              : undefined
+          }
           onLog={onLog}
         />
         </div>

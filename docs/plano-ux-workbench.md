@@ -238,6 +238,79 @@ VS Code): superfícies chapadas, raio de 4px, cabeçalhos de 11px em caixa alta 
   Como no Studio: Data Nodes, SQL Storage Map e New Storage wizard abrem em diálogos; valores
   explícitos em negrito, alterados desde o último salvamento em azul.
 
+## Fase 6: specs gerais e por funcionalidade, TDD de specs
+
+Hoje o painel Specs é uma pasta plana de `.md` com um template SDD único (`00-constituicao` …
+`04-notas`): não dá para separar o que vale para o projeto inteiro do que é de uma funcionalidade,
+e o agente lê tudo em toda conversa. Rust agora compila e testa localmente (`cargo check`,
+`cargo test`), então a decisão 1 não vale mais para esta fase.
+
+### Estrutura da pasta de specs
+
+```
+<pasta de specs>/
+  projeto/                         specs gerais: valem para toda funcionalidade
+    constituicao.md                princípios, restrições, padrões de código, definição de pronto
+    visao-geral.md                 o que o sistema faz, módulos, glossário
+    arquitetura.md                 pacotes, camadas, fluxos, convenções observadas no código
+  funcionalidades/
+    001-<slug>/                    uma pasta por funcionalidade, numerada
+      spec.md                      o quê e por quê; critérios de aceite em Dado/Quando/Então
+      testes.md                    casos de teste derivados dos critérios, escritos antes do plano
+      plano.md                     como; classes envolvidas; qual classe de teste cobre cada caso
+      tarefas.md                   cada tarefa em ciclo teste (vermelho) → código (verde) → refatorar
+      notas.md                     dúvidas e decisões
+  *.md                             arquivos soltos (pastas antigas) aparecem em "Outros"
+```
+
+Arquivos de template começam com `<!-- typer:modelo -->`. O marcador diz "ainda não preenchido": o
+painel usa para recomendar a geração pela IA, e o agente remove a linha ao preencher.
+
+### TDD de specs (padrão)
+
+A ordem é obrigatória, no template e no prompt do agente:
+
+1. `spec.md`: cada requisito tem pelo menos um critério de aceite testável (Dado/Quando/Então).
+2. `testes.md`: um caso de teste por critério (ID `CT-01`…, critério de origem, entrada, resultado
+   esperado). Nenhum plano sem casos de teste.
+3. `plano.md`: diz qual classe `%UnitTest.TestCase` cobre cada `CT`.
+4. `tarefas.md`: para cada fatia, primeiro a tarefa do teste (propor a classe de teste e ver
+   falhar), depois a do código, depois a refatoração. Tarefa só fica `[x]` com o teste passando.
+5. O agente propõe a classe de teste **antes** da classe de implementação e não marca tarefa como
+   feita sem dizer como o teste rodou (`##class(%UnitTest.Manager).RunTest(...)`). Se não puder
+   rodar, diz isso em vez de marcar.
+
+### Tarefas
+
+- [x] **T6.1 Backend de specs hierárquico (Rust).** `specs.rs`: `specs_list` recursivo (até
+  `funcionalidades/<pasta>/`), entrada ganha `relPath` (`projeto/constituicao.md`); nomes aceitam
+  subpastas, rejeitando `..`, caminho absoluto e qualquer coisa fora da raiz (`resolve_spec_path`,
+  usado também pela ponte do agente, que cria as subpastas ao gravar). Template novo de `projeto/`
+  semeado em pasta nova (pastas existentes não são tocadas). Comando
+  `specs_create_feature(dir, nome)`: próximo número livre, slug, os 5 arquivos.
+  *Testes:* `cargo test` para sanitização (`../x`, `C:\x`, `a/../../b`), listagem recursiva,
+  numeração e slug, semente que não sobrescreve.
+- [x] **T6.2 Painel agrupado (front).** `utils/specsTree.ts` (Vitest): agrupar entradas em
+  Projeto / Funcionalidades (uma pasta recolhível por funcionalidade) / Outros; detectar o
+  marcador de modelo. `SpecsPanel`: árvore agrupada, ação "Nova funcionalidade…" (cria e abre o
+  `spec.md`), "Criar template SDD" passa a semear `projeto/`. Shim e tipos de plataforma.
+- [x] **T6.3 Recomendar geração pela IA.** Quando `projeto/` não existe ou ainda tem o marcador,
+  o painel mostra um aviso "As specs gerais ainda estão vazias. Peça ao agente para ler o projeto e
+  escrevê-las." com o botão **Gerar com o agente**, também no menu da pasta. O botão abre o agente
+  da raiz com um prompt pronto **no campo de mensagem, sem enviar** (novo prop `draftPrompt` no
+  `AgentPanel`): o usuário revisa e envia. O prompt pede para listar o namespace, ler uma amostra
+  representativa por pacote e escrever os 3 arquivos de `projeto/`, marcando como "a confirmar" o
+  que foi inferido e não lido.
+- [x] **T6.4 Prompt do agente.** Reescrever a seção 2 de `agents_instructions`: hierarquia (ler
+  sempre `projeto/`; ler a pasta da funcionalidade em que está trabalhando; não ler todas as
+  funcionalidades, por custo), a ordem de TDD acima, onde registrar padrões de código
+  (`projeto/constituicao.md` ou `arquitetura.md`), e o roteiro de geração inicial.
+  Descrições das ferramentas `specs_*` no `typer-mcp` aceitando caminhos relativos.
+
+Fora de escopo: migrar automaticamente arquivos soltos de pastas antigas para a nova estrutura
+(continuam visíveis em "Outros"); executar `%UnitTest` pelo agente (exigiria uma ferramenta de
+execução no servidor).
+
 ## Riscos
 
 - `App.tsx` (1.8k linhas) e `ConnectionsPanel.tsx` (943) concentram estado; T2.1 e T3.3 são as

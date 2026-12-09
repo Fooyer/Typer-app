@@ -125,6 +125,7 @@ export interface WriteResolution {
 
 export interface SpecFileEntry {
   name: string;
+  relPath: string;
   path: string;
   modifiedAt: number;
 }
@@ -297,6 +298,7 @@ export interface ElectronAPI {
     read: (filePath: string) => Promise<string>;
     write: (filePath: string, content: string) => Promise<void>;
     create: (dir: string, name: string) => Promise<string>;
+    createFeature: (dir: string, name: string) => Promise<string>;
     delete: (filePath: string) => Promise<void>;
     seedSddTemplate: (dir: string) => Promise<void>;
     rename: (filePath: string, newName: string) => Promise<string>;

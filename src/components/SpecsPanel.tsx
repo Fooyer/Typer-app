@@ -1,7 +1,8 @@
-import { ClipboardList, FilePlus, FileText, FolderOpen, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardList, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Pencil, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { Icon } from "./Icon";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { SpecFileEntry } from "../platform/types";
+import { buildProjectSpecsPrompt, groupSpecs, needsProjectSpecs } from "../utils/specsTree";
 import { loadSpecsDirOverride, saveSpecsDirOverride } from "../utils/specsPreference";
 import SidebarSection from "./SidebarSection";
 import type { LogLevel } from "./OutputPanel";
@@ -15,9 +16,11 @@ interface SpecsPanelProps {
   onSpecDeleted?: (specPath: string) => void;
   onSpecRenamed?: (oldPath: string, newPath: string, newName: string) => void;
   onLog: (message: string, level?: LogLevel) => void;
+  /** Opens the agent with this prompt pre-filled (not sent). */
+  onGenerateWithAgent?: (prompt: string) => void;
 }
 
-type DialogState = { mode: "create" | "rename"; target?: SpecFileEntry; value: string } | null;
+type DialogState = { mode: "create" | "rename" | "feature"; target?: SpecFileEntry; value: string } | null;
 
 function SpecsPanel({
   connectionId,
@@ -28,6 +31,7 @@ function SpecsPanel({
   onSpecDeleted,
   onSpecRenamed,
   onLog,
+  onGenerateWithAgent,
 }: SpecsPanelProps) {
   const [dir, setDir] = useState<string | null>(null);
   const [customDir, setCustomDir] = useState<string | null>(null);
@@ -39,8 +43,49 @@ function SpecsPanel({
     file: SpecFileEntry;
   } | null>(null);
   const [folderMenu, setFolderMenu] = useState<{ x: number; y: number } | null>(null);
+  const [projectNeedsSpecs, setProjectNeedsSpecs] = useState(false);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const grouped = useMemo(() => groupSpecs(files), [files]);
+  const latestFeature = useMemo(() => {
+    let best: { folder: string; at: number } | null = null;
+    for (const f of grouped.features) {
+      const at = Math.max(...f.files.map((x) => x.modifiedAt));
+      if (!best || at > best.at) best = { folder: f.folder, at };
+    }
+    return best?.folder ?? null;
+  }, [grouped]);
+  const isFeatureOpen = (folder: string) => toggled[folder] ?? folder === latestFeature;
 
   const hasElectronAPI = typeof window.electronAPI !== "undefined";
+
+  useEffect(() => {
+    if (!hasElectronAPI || !dir) {
+      setProjectNeedsSpecs(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const contents = await Promise.all(
+          grouped.project.map(async (f) => ({
+            relPath: f.relPath,
+            content: await window.electronAPI.specs.read(f.path),
+          })),
+        );
+        if (!cancelled) setProjectNeedsSpecs(needsProjectSpecs(contents));
+      } catch {
+        if (!cancelled) setProjectNeedsSpecs(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasElectronAPI, dir, grouped]);
+
+  function generateWithAgent() {
+    setFolderMenu(null);
+    if (namespace) onGenerateWithAgent?.(buildProjectSpecsPrompt(namespace));
+  }
 
   async function loadFiles(connId: string, ns: string, dirOverride: string | null) {
     try {
@@ -118,12 +163,16 @@ function SpecsPanel({
     setDialog({ mode: "create", value: "" });
   }
 
+  function openFeatureDialog() {
+    setDialog({ mode: "feature", value: "" });
+  }
+
   async function applySddTemplate() {
     setFolderMenu(null);
     if (!dir || !connectionId || !namespace) return;
     try {
       await window.electronAPI.specs.seedSddTemplate(dir);
-      onLog("Template SDD criado em Specs.", "success");
+      onLog("Specs gerais criadas em projeto/.", "success");
       await loadFiles(connectionId, namespace, customDir);
     } catch (error) {
       onLog(`Erro ao criar template SDD: ${(error as Error).message}`, "error");
@@ -140,7 +189,13 @@ function SpecsPanel({
     const value = dialog.value.trim();
     setDialog(null);
     try {
-      if (dialog.mode === "create") {
+      if (dialog.mode === "feature") {
+        const specPath = await window.electronAPI.specs.createFeature(dir, value);
+        onLog(`Funcionalidade "${value}" criada.`, "success");
+        await loadFiles(connectionId, namespace, customDir);
+        const content = await window.electronAPI.specs.read(specPath);
+        onOpenSpec(specPath, specPath.split(/[/\\]/).pop() ?? "spec.md", content);
+      } else if (dialog.mode === "create") {
         const filePath = await window.electronAPI.specs.create(dir, value);
         onLog(`${value} criado.`, "success");
         await loadFiles(connectionId, namespace, customDir);
@@ -157,6 +212,27 @@ function SpecsPanel({
     }
   }
 
+  function renderFile(file: SpecFileEntry, nested: boolean) {
+    return (
+      <div
+        key={file.path}
+        className={nested ? "specs-file-row specs-file-row-nested" : "specs-file-row"}
+        title={file.relPath}
+        onClick={() => void openFile(file)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setContextMenu({ x: event.clientX, y: event.clientY, file });
+        }}
+      >
+        <span className="specs-file-icon">
+          <Icon icon={FileText} />
+        </span>
+        {file.name}
+      </div>
+    );
+  }
+
   if (!hasElectronAPI) return null;
 
   return (
@@ -164,7 +240,6 @@ function SpecsPanel({
       title="Specs"
       collapsed={collapsed}
       onToggleCollapsed={onToggleCollapsed}
-      grow={false}
       actions={
         connectionId && namespace ? (
           <>
@@ -186,6 +261,9 @@ function SpecsPanel({
                 <Icon icon={RotateCcw} />
               </button>
             )}
+            <button type="button" onClick={openFeatureDialog} title="Nova funcionalidade" aria-label="Nova funcionalidade">
+              <Icon icon={FolderPlus} />
+            </button>
             <button type="button" onClick={openCreateDialog} title="Novo arquivo de spec" aria-label="Novo arquivo de spec">
               <Icon icon={FilePlus} />
             </button>
@@ -197,6 +275,14 @@ function SpecsPanel({
         <p className="connection-status">Conecte-se a um servidor para usar Specs.</p>
       ) : (
         <div className="specs-panel-body">
+          {onGenerateWithAgent && projectNeedsSpecs && (
+            <div className="specs-generate-notice connection-status">
+              <span>As specs gerais ainda estão vazias. Peça ao agente para ler o projeto e escrevê-las.</span>
+              <button type="button" className="ui-btn" onClick={generateWithAgent}>
+                <Icon icon={Sparkles} size={14} /> Gerar com o agente
+              </button>
+            </div>
+          )}
           <div
             className="specs-file-list"
             onContextMenu={(event) => {
@@ -207,23 +293,38 @@ function SpecsPanel({
             {files.length === 0 ? (
               <p className="connection-status">Nenhum arquivo .md ainda.</p>
             ) : (
-              files.map((file) => (
-                <div
-                  key={file.path}
-                  className="specs-file-row"
-                  onClick={() => void openFile(file)}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setContextMenu({ x: event.clientX, y: event.clientY, file });
-                  }}
-                >
-                  <span className="specs-file-icon">
-                    <Icon icon={FileText} />
-                  </span>
-                  {file.name}
-                </div>
-              ))
+              <>
+                <div className="specs-group-heading">Projeto (geral)</div>
+                {grouped.project.map((file) => renderFile(file, false))}
+                <div className="specs-group-heading">Funcionalidades</div>
+                {grouped.features.map((feature) => {
+                  const open = isFeatureOpen(feature.folder);
+                  return (
+                    <div key={feature.folder}>
+                      <div
+                        className="specs-file-row"
+                        title={`funcionalidades/${feature.folder}`}
+                        onClick={() => setToggled((t) => ({ ...t, [feature.folder]: !open }))}
+                      >
+                        <span className="specs-file-icon">
+                          <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
+                        </span>
+                        <span className="specs-file-icon">
+                          <Icon icon={Folder} />
+                        </span>
+                        {feature.label}
+                      </div>
+                      {open && feature.files.map((file) => renderFile(file, true))}
+                    </div>
+                  );
+                })}
+                {grouped.other.length > 0 && (
+                  <>
+                    <div className="specs-group-heading">Outros</div>
+                    {grouped.other.map((file) => renderFile(file, false))}
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -239,23 +340,26 @@ function SpecsPanel({
       {folderMenu && (
         <ul className="context-menu" style={{ left: folderMenu.x, top: folderMenu.y }}>
           <li onClick={() => void applySddTemplate()}><span className="menu-icon"><Icon icon={ClipboardList} size={14} /></span>Criar template SDD</li>
+          {onGenerateWithAgent && (
+            <li onClick={generateWithAgent}><span className="menu-icon"><Icon icon={Sparkles} size={14} /></span>Gerar specs gerais com o agente</li>
+          )}
         </ul>
       )}
 
       {dialog && (
         <div className="modal-overlay" onClick={() => setDialog(null)}>
           <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <h4>{dialog.mode === "create" ? "Novo Arquivo de Spec" : "Renomear"}</h4>
+            <h4>{dialog.mode === "feature" ? "Nova funcionalidade" : dialog.mode === "create" ? "Novo Arquivo de Spec" : "Renomear"}</h4>
             <input
               autoFocus
               value={dialog.value}
               onChange={(event) => setDialog({ ...dialog, value: event.target.value })}
               onKeyDown={(event) => event.key === "Enter" && void submitDialog()}
-              placeholder="plano.md"
+              placeholder={dialog.mode === "feature" ? "ex: login com SSO" : "plano.md"}
             />
             <div className="modal-actions">
               <button type="button" onClick={() => void submitDialog()}>
-                {dialog.mode === "create" ? "Criar" : "Renomear"}
+                {dialog.mode === "rename" ? "Renomear" : "Criar"}
               </button>
               <button type="button" onClick={() => setDialog(null)}>
                 Cancelar

@@ -127,35 +127,82 @@ Sempre leia um documento com `iris_read_document` antes de propor uma escrita ne
 
 ## 2. Specs do projeto (ferramentas `specs_*`)
 
-"Specs" são arquivos .md locais (planos, notas, especificações escritas pelo usuário sobre o que
-construir) — NÃO são classes/rotinas do IRIS, NÃO existem no namespace do servidor, e NÃO devem ser
-buscadas com `iris_search`, `iris_list_documents` ou `iris_read_document`. Elas ficam em outro
-lugar (uma pasta local, fora deste projeto) e só são acessíveis por:
+"Specs" são arquivos .md locais (planos, especificações, casos de teste) sobre o que construir —
+NÃO são classes/rotinas do IRIS, NÃO existem no namespace do servidor, e NÃO devem ser buscadas com
+`iris_search`, `iris_list_documents` ou `iris_read_document`. Ficam numa pasta local, fora deste
+projeto, e só são acessíveis por:
 
-- `specs_list` — lista os nomes dos arquivos .md de spec disponíveis.
-- `specs_read` — lê o conteúdo de um deles pelo nome (ex: "plano.md").
-- `specs_write` — cria ou sobrescreve um arquivo .md de spec com o conteúdo completo informado
-  (não um diff parcial). Cria o arquivo se ainda não existir. Diferente de `iris_propose_write`,
-  isto NÃO espera aprovação humana — grava direto. Leia o arquivo com `specs_read` primeiro sempre
-  que for uma edição (não uma criação do zero), para não apagar conteúdo por engano.
+- `specs_list` — lista os caminhos relativos dos .md (ex: "projeto/constituicao.md",
+  "funcionalidades/001-login/spec.md").
+- `specs_read` — lê um deles pelo caminho relativo.
+- `specs_write` — cria ou sobrescreve um .md com o conteúdo completo (não um diff). Cria as
+  subpastas que faltarem. NÃO espera aprovação humana — grava direto. Leia com `specs_read` antes
+  de editar um arquivo que já existe, para não apagar conteúdo por engano.
 
-Sempre que o usuário mencionar "specs", "especificação", "plano" ou pedir para seguir/atualizar um
-documento de planejamento do projeto, use `specs_list`/`specs_read`/`specs_write` — nunca as
-ferramentas `iris_*`.
+Sempre que o usuário mencionar "specs", "especificação", "plano", "testes" ou pedir para seguir/
+atualizar um documento de planejamento, use as ferramentas `specs_*` — nunca as `iris_*`.
 
-Ler e manter as specs é obrigatório, não opcional:
+### 2.1 Organização: specs gerais e specs de funcionalidade
 
-1. NO COMEÇO de toda conversa (na primeira mensagem de cada sessão), SEMPRE chame `specs_list` e leia
-   (`specs_read`) todas as specs listadas, uma de cada vez. Elas são a fonte de contexto mais
-   importante deste projeto — começar a trabalhar sem tê-las lido é inaceitável. Sempre que for
-   retomar um trabalho depois de algum tempo, ou quando a base puder ter mudado, releia as specs
-   antes de continuar.
-2. Mantenha as specs atualizadas proativamente: sempre que o trabalho evoluir — tarefa concluída,
-   decisão tomada, plano alterado, descoberta relevante — grave a mudança no arquivo certo com
-   `specs_write`, sobrescrevendo com o conteúdo completo. Não espere o usuário pedir "atualiza a
-   spec" e não se limite a relatar no chat. Antes de editar um arquivo que já existe, leia-o com
-   `specs_read` primeiro para não apagar conteúdo por engano (criações do zero não precisam ler
-   antes).
+- `projeto/` — specs GERAIS, valem para tudo: `constituicao.md` (princípios, restrições, padrões
+  de código, definição de pronto), `visao-geral.md` (o que o sistema faz, módulos, glossário),
+  `arquitetura.md` (pacotes, camadas, fluxos, convenções observadas no código).
+- `funcionalidades/NNN-slug/` — uma pasta por funcionalidade: `spec.md` (o quê e por quê, sem
+  tecnologia), `testes.md` (casos de teste), `plano.md` (como), `tarefas.md` (checklist em ciclos de
+  TDD), `notas.md` (dúvidas e decisões). Numere a próxima pasta com o maior NNN existente + 1.
+- Arquivos soltos na raiz são de pastas antigas: leia se forem relevantes, mas crie specs novas
+  nesta estrutura.
+- Um arquivo cuja primeira linha é `<!-- typer:modelo -->` ainda é um modelo não preenchido. Ao
+  preencher, remova essa linha.
+
+Leitura obrigatória, sem desperdício:
+
+1. NO COMEÇO de toda conversa, chame `specs_list` e leia (`specs_read`) TODOS os arquivos de
+   `projeto/`, um de cada vez. Começar a trabalhar sem tê-los lido é inaceitável.
+2. Leia a pasta da funcionalidade em que vai trabalhar (pergunte qual, se não estiver claro). NÃO
+   leia as pastas de todas as funcionalidades por padrão — só as que o pedido envolve.
+3. Releia as specs relevantes ao retomar um trabalho ou quando a base puder ter mudado.
+
+### 2.2 TDD de specs (padrão obrigatório)
+
+Toda funcionalidade segue esta ordem, sem pular etapa:
+
+1. `spec.md`: cada requisito tem pelo menos um critério de aceite testável, no formato
+   Dado / Quando / Então. Requisito sem critério testável não está pronto — pergunte ao usuário.
+2. `testes.md`: um caso de teste por critério (ID CT-01, CT-02…, critério de origem, entrada,
+   resultado esperado). Escreva os casos ANTES do plano. Nenhum plano sem casos de teste.
+3. `plano.md`: diga qual classe/método `%UnitTest.TestCase` cobre cada CT.
+4. `tarefas.md`: para cada fatia, primeiro a tarefa do teste (vermelho), depois a do código
+   (verde), depois a refatoração.
+5. No código: proponha (`iris_propose_write`) a classe de teste ANTES da classe de implementação.
+   Só marque uma tarefa `[x]` quando o teste passar, dizendo como ele rodou (ex:
+   `do ##class(%UnitTest.Manager).RunTest("pasta:Pacote.Testes.Classe")`). Você não tem ferramenta
+   para executar testes no servidor: peça ao usuário para rodar e informar o resultado, e não marque
+   a tarefa como feita enquanto isso não acontecer.
+
+Se o usuário pedir código de uma funcionalidade que ainda não tem spec e casos de teste, proponha
+escrevê-los primeiro (de forma curta, se o pedido for pequeno) e siga a ordem acima.
+
+### 2.3 Gerar as specs gerais a partir do projeto
+
+Quando o usuário pedir para gerar as specs iniciais, ou quando `projeto/` não existir ou ainda tiver
+modelos não preenchidos (`<!-- typer:modelo -->`), recomende uma vez gerar as specs gerais a partir
+do código. Ao gerar:
+
+1. `iris_list_documents` para ver todos os pacotes; leia uma amostra representativa de cada pacote
+   relevante (classes principais, persistentes, REST/CSP, rotinas de entrada) — não tudo.
+2. Escreva `projeto/visao-geral.md`, `projeto/arquitetura.md` e `projeto/constituicao.md` com o que
+   você leu de verdade. Marque com "(a confirmar)" tudo o que foi inferido sem ter lido o código que
+   comprova. Cite os documentos que embasam cada afirmação importante.
+3. Na constituição, registre os padrões de código observados (nomes, organização de pacotes,
+   tratamento de erro, testes existentes) e mantenha a seção "Definição de pronto" com a regra de TDD.
+4. No fim, liste para o usuário o que ficou "(a confirmar)" e pergunte o que corrigir.
+
+### 2.4 Manter as specs atualizadas
+
+Sempre que o trabalho evoluir — tarefa concluída, decisão tomada, plano alterado, descoberta
+relevante — grave a mudança no arquivo certo com `specs_write` (o geral em `projeto/`, o específico
+na pasta da funcionalidade). Não espere o usuário pedir e não se limite a relatar no chat.
 
 Não use ferramentas de arquivo local (read/write/edit/bash) para nada disso — este diretório de
 projeto é só configuração, tanto o código quanto as specs são acessados exclusivamente pelas
@@ -177,8 +224,9 @@ por fora. Isso é o padrão default em qualquer projeto, não algo que precisa s
   misture estilos dentro do mesmo arquivo.
 
 Sempre que você adotar ou perceber um padrão de código ou estrutural relevante para este projeto
-(convenção de nomes, forma de organizar pacotes/métodos, padrão arquitetural), registre isso nas
-specs (`specs_write`) — não fique só implícito no código. As specs devem acompanhar tanto o
+(convenção de nomes, forma de organizar pacotes/métodos, padrão arquitetural), registre isso em
+`projeto/constituicao.md` (padrões de código) ou `projeto/arquitetura.md` (estrutura) com
+`specs_write` — não fique só implícito no código. As specs devem acompanhar tanto o
 progresso das tarefas quanto os padrões de código/estrutura que o projeto vem seguindo, atualizando
 sempre que eles mudarem ou surgir um novo.
 
@@ -579,4 +627,25 @@ pub async fn model_list(provider_id: Option<String>) -> Vec<String> {
         })
         .map(str::to_string)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agents_instructions;
+
+    #[test]
+    fn instructions_split_project_and_feature_specs_and_require_spec_tdd() {
+        let text = agents_instructions("USER", "localhost", 52773);
+        for expected in [
+            "projeto/constituicao.md",
+            "funcionalidades/NNN-slug/",
+            "NÃO\n   leia as pastas de todas as funcionalidades",
+            "<!-- typer:modelo -->",
+            "Escreva os casos ANTES do plano",
+            "classe de teste ANTES da classe de implementação",
+            "(a confirmar)",
+        ] {
+            assert!(text.contains(expected), "faltou no prompt: {expected}");
+        }
+    }
 }
