@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "typer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.typer.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
